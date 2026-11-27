@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="light">
+    <meta name="description" content="MCPE Mod Host JavaScript API 函数表与线程约定">
+    <title>MCPE Mod API Reference</title>
+    <link rel="stylesheet" href="./styles.css">
+    <script src="./app.js" defer></script>
+  </head>
+  <body>
+    <a class="skip-link" href="#main">跳到 API 内容</a>
+    <div class="layout">
+      <aside class="sidebar" aria-label="文档导航">
+        <a class="brand" href="./" aria-label="MCPE Mod API 首页">
+          <span class="brand-mark">M</span>
+          <span>
+            <strong>MCPE MOD HOST</strong>
+            <small>API REFERENCE</small>
+          </span>
+        </a>
+
+        <label class="search-box" for="api-search">
+          <span>搜索函数</span>
+          <input id="api-search" type="search" placeholder="名称、类别、说明" autocomplete="off">
+          <kbd>/</kbd>
+        </label>
+
+        <div class="nav-heading">函数分类</div>
+        <nav class="category-nav">
+          <button class="category-link is-active" type="button" data-category="all">全部函数</button>
+          <button class="category-link" type="button" data-category="events">事件</button>
+          <button class="category-link" type="button" data-category="game">游戏世界</button>
+          <button class="category-link" type="button" data-category="java">Java</button>
+          <button class="category-link" type="button" data-category="android">Android</button>
+          <button class="category-link" type="button" data-category="native">Native</button>
+          <button class="category-link" type="button" data-category="render">渲染</button>
+          <button class="category-link" type="button" data-category="storage">存储</button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span>接口草案 0.1</span>
+        </div>
+      </aside>
+
+      <main id="main" class="main">
+        <header class="topbar">
+          <div class="breadcrumbs">
+            <span>开发文档</span>
+            <span aria-hidden="true">/</span>
+            <strong>函数表</strong>
+          </div>
+          <div class="top-actions">
+            <a class="button button-secondary" href="./mcpe-api.d.ts" download>下载 d.ts</a>
+            <button class="button button-primary" id="copy-import" type="button">复制导入示例</button>
+          </div>
+        </header>
+
+        <section class="intro" aria-labelledby="page-title">
+          <div class="eyebrow"><span class="eyebrow-mark"></span> JAVASCRIPT MOD API <span class="version-tag">0.1 DRAFT</span></div>
+          <h1 id="page-title">MCPE Mod API</h1>
+          <p class="intro-copy">
+            一套面向 Node.js 脚本的统一接口，用于访问游戏事件、Java 与 Android API、Native 模组、渲染和模组存储。
+          </p>
+          <div class="draft-note">
+            <strong>接口草案</strong>
+            <span>函数名与类型用于引擎开发和模组联调。实际可用能力由宿主版本、权限、设备 ABI 和已加载模块决定。</span>
+          </div>
+          <div class="contract-strip" aria-label="运行契约">
+            <div><span class="contract-label">运行时</span><strong>Node.js · CommonJS</strong></div>
+            <div><span class="contract-label">脚本回调</span><strong>Node 线程串行</strong></div>
+            <div><span class="contract-label">跨线程调用</span><strong>队列 + Promise</strong></div>
+            <div><span class="contract-label">Native ABI</span><strong>mcpe.native.v1</strong></div>
+          </div>
+        </section>
+
+        <section class="reference" aria-labelledby="functions-title">
+          <div class="reference-header">
+            <div>
+              <div class="section-kicker">REFERENCE</div>
+              <h2 id="functions-title">函数表</h2>
+            </div>
+            <p id="result-count" class="result-count" aria-live="polite"></p>
+          </div>
+
+          <div class="api-browser">
+            <div class="function-list-panel">
+              <div class="list-heading">
+                <span>函数</span>
+                <span>调用线程</span>
+              </div>
+              <div id="function-list" class="function-list" role="listbox" aria-label="API 函数">
+                <p class="loading-message">正在载入函数表…</p>
+              </div>
+              <p id="empty-state" class="empty-state" hidden>没有符合条件的函数。</p>
+            </div>
+
+            <article id="function-detail" class="function-detail" aria-live="polite">
+              <div class="detail-placeholder">
+                <span class="placeholder-mark" aria-hidden="true">API</span>
+                <h3>选择一个函数</h3>
+                <p>查看签名、线程归属、返回值和调用示例。</p>
+              </div>
+            </article>
+          </div>
+        </section>
+
+        <section class="threading" aria-labelledby="threading-title">
+          <div class="section-kicker">THREAD CONTRACT</div>
+          <h2 id="threading-title">线程与异步约定</h2>
+          <div class="thread-grid">
+            <div class="thread-item">
+              <span class="thread-index">01</span>
+              <div><h3>JS 回调固定在 Node 线程</h3><p>Java、Native 或工作线程产生的回调通过线程安全队列返回 Node isolate。</p></div>
+            </div>
+            <div class="thread-item">
+              <span class="thread-index">02</span>
+              <div><h3>游戏写操作在 tick 边界提交</h3><p>世界 API 返回 Promise。模组使用命令批次，不跨线程保留游戏对象指针。</p></div>
+            </div>
+            <div class="thread-item">
+              <span class="thread-index">03</span>
+              <div><h3>UI 和渲染线程由宿主调度</h3><p>Java UI 调用进入 Android 主线程，渲染请求进入渲染队列，JS 闭包不会在线程间执行。</p></div>
+            </div>
+            <div class="thread-item">
+              <span class="thread-index">04</span>
+              <div><h3>卸载会取消在途任务</h3><p>每项请求带有模组和世界代号。卸载或切换世界后，迟到结果会被丢弃并以 AbortError 结束。</p></div>
+            </div>
+          </div>
+        </section>
+
+        <footer class="footer">
+          <span>MCPE Mod Host · API 0.1 Draft</span>
+          <a href="./mcpe-api.d.ts" download>TypeScript declarations</a>
+        </footer>
+      </main>
+    </div>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
