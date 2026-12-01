@@ -15,6 +15,10 @@ const categories = {
   runtime: "运行时",
 };
 const serverOnlyApis = new Set([
+  "Game.entity.getCarryingBlock",
+  "Game.entity.setCarryingBlock",
+  "mcpe.Entity.getCarryingBlock",
+  "mcpe.Entity.setCarryingBlock",
   "Game.entity.getOffers",
   "Game.entity.setOffers",
   "mcpe.Entity.getOffers",
@@ -233,6 +237,78 @@ function errorText(entry) {
   );
 }
 const apiEntries = [
+  {
+    "id": "Game.entity.getCarryingBlock",
+    "category": "game",
+    "side": "server",
+    "signature": "Game.entity.getCarryingBlock(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityCarryingBlockSnapshot>",
+    "description": "读取 EnderMan 原生携带槽，返回命名空间方块 ID、aux 和 carryingBlockAvailable。空槽的 block 为 null，未知原资料的 carryingBlockAvailable=false 且 block=null，原始存档值继续保留。支持以 EnderMan 为基础的自定义实体。",
+    "returns": "Promise<EntityCarryingBlockSnapshot>",
+    "thread": "Node -> 服务端游戏线程 -> Node",
+    "async": "异步 · server only · world.read",
+    "errors": "需要 world.read。非 EnderMan 返回 ENTITY_NOT_ENDERMAN，Player 继承调用也遵循此错误。世界、已创建维度、实体、权限及 side 使用对应错误。未知携带资料允许读取可用性，不会暴露无法解析的方块为可用内容。",
+    "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [enderman] = await Game.entity.query(connection.worldId, { type: \"minecraft:enderman\", limit: 1 });\nif (enderman) {\n  const state = await Game.entity.getCarryingBlock(connection.worldId, enderman.id, enderman.dimensionId);\n  console.log(state.carryingBlockAvailable, state.block?.id, state.block?.aux);\n}"
+  },
+  {
+    "id": "Game.entity.setCarryingBlock",
+    "category": "game",
+    "side": "server",
+    "signature": "Game.entity.setCarryingBlock(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, block: EntityCarryingBlockDescriptor | null, options?: RequestOptions): Promise<EntityCarryingBlockMutationResult>",
+    "description": "设置或清空 EnderMan 的原生携带槽，block 仅支持命名空间 ID 和 0..255 aux，null 清空。minecraft:air 仅允许 aux=0 并按清空处理。完整预检后进入 20 游戏 tick 可取消门禁，恢复时复核原实例、原可写区块、携带变更代次、相关定义、权限和世界世代。",
+    "returns": "Promise<EntityCarryingBlockMutationResult>",
+    "thread": "Node -> 服务端游戏线程 -> Node",
+    "async": "异步 · server only · world.write",
+    "errors": "需要 world.write。未知原资料返回 CARRYING_BLOCK_DATA_UNRESOLVED 并拒绝覆盖。非法字段、states 或方块实体值返回 INVALID_CARRYING_BLOCK，aux 越界返回 BLOCK_DATA_OUT_OF_RANGE，目标资源未注册返回 BLOCK_NOT_FOUND。等待期间状态改变返回 ENTITY_CARRYING_BLOCK_STATE_CHANGED。原生异常通过 after 提供实际 current/changed/writeInvoked。调用只修改携带槽，原生 AI 后续仍可放置，死亡仍可掉落。",
+    "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [enderman] = await Game.entity.query(connection.worldId, { type: \"minecraft:enderman\", limit: 1 });\nif (enderman && enderman.carryingBlockAvailable !== false) {\n  const result = await Game.entity.setCarryingBlock(connection.worldId, enderman.id,\n    enderman.dimensionId, { id: \"minecraft:dirt\", aux: 0 });\n  console.log(result.changed, result.writeInvoked, result.current.block);\n}"
+  },
+  {
+    "id": "mcpe.Entity.getCarryingBlock",
+    "category": "oop",
+    "side": "server",
+    "signature": "entity.getCarryingBlock(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityCarryingBlockSnapshot>",
+    "description": "使用冻结的世界和实体标识读取 EnderMan 携带槽。游戏线程重新解析实体与显式维度，返回方块和可用性值副本。原生携带槽保存 ID/aux，方块实体内容与命名 states 无对应存储。",
+    "returns": "Promise<EntityCarryingBlockSnapshot>",
+    "thread": "Node -> 服务端游戏线程 -> Node",
+    "async": "异步 · server only · world.read",
+    "errors": "需要 world.read。实体必须为 EnderMan 或以其为基础的自定义实体，其他实体与使用显式 ID 的 Player 返回 ENTITY_NOT_ENDERMAN。隐式空 ID 句柄返回 ENTITY_ID_REQUIRED。未知原资料可读取 false/null。其他错误沿 Game.entity.getCarryingBlock。",
+    "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [enderman] = await world.queryEntities({ type: \"minecraft:enderman\", limit: 1 });\nif (enderman) {\n  const state = await world.entity(enderman.id).getCarryingBlock(enderman.dimensionId);\n  console.log(state.entityId, state.carryingBlockAvailable, state.block);\n}"
+  },
+  {
+    "id": "mcpe.Entity.setCarryingBlock",
+    "category": "oop",
+    "side": "server",
+    "signature": "entity.setCarryingBlock(dimensionId: DimensionId, block: EntityCarryingBlockDescriptor | null, options?: RequestOptions): Promise<EntityCarryingBlockMutationResult>",
+    "description": "通过可取消门禁修改 EnderMan 携带槽。包装层先复制 ID/aux，再进入宿主值队列。null 清空，不会从玩家库存支付或向地面放置方块。原生后续取放与掉落继续执行。",
+    "returns": "Promise<EntityCarryingBlockMutationResult>",
+    "thread": "Node -> 服务端游戏线程 -> Node",
+    "async": "异步 · server only · world.write",
+    "errors": "需要 world.write。使用显式 ID 的 Player 返回 ENTITY_NOT_ENDERMAN，隐式空 ID 返回 ENTITY_ID_REQUIRED。CARRYING_BLOCK_DATA_UNRESOLVED 拒绝覆盖未知原资料，其他参数、维度、定义、权限和门禁错误沿 Game.entity.setCarryingBlock。",
+    "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [enderman] = await world.queryEntities({ type: \"minecraft:enderman\", limit: 1 });\nif (enderman && enderman.carryingBlockAvailable !== false) {\n  const result = await world.entity(enderman.id).setCarryingBlock(enderman.dimensionId, null);\n  console.log(result.previous.block, result.current.block, result.changed);\n}"
+  },
+  {
+    "id": "entity.carryingBlock.set.before",
+    "category": "events",
+    "side": "server",
+    "signature": "events.before(\"entity.carryingBlock.set.before\", handler): unsubscribe",
+    "description": "EnderMan 携带槽写入前的可取消事件，包含 sourceModId、世界/实体/维度、previous 快照和请求 block。任一监听器取消即拒绝，最多等待 20 游戏 tick。原生实例与定义身份仅在宿主内部保存并重验。",
+    "returns": "取消订阅函数",
+    "thread": "游戏线程挂起动作 -> Node 监听器 -> 后续游戏 tick",
+    "async": "异步 · 可取消",
+    "errors": "event.cancel() 拒绝动作，超时或代次失效也会拒绝。自然 AI 取放改变携带槽会使旧请求失效。事件不提供覆盖未知原资料的入口。",
+    "example": "const unsubscribe = events.before(\"entity.carryingBlock.set.before\", event => {\n  if (event.data.block?.id === \"minecraft:tnt\") event.cancel();\n});\nconsole.log(typeof unsubscribe);"
+  },
+  {
+    "id": "entity.carryingBlock.set.after",
+    "category": "events",
+    "side": "server",
+    "signature": "events.after(\"entity.carryingBlock.set.after\", handler): unsubscribe",
+    "description": "携带槽写入完成或拒绝后的真实结算。accepted/reason 报告结果，changed 与 writeInvoked 报告实际变化及原生调用，current 为当前快照或 null。原生写入后异常也保留已发生的实际状态。",
+    "returns": "取消订阅函数",
+    "thread": "游戏线程 -> Node 监听器",
+    "async": "异步 · 只读观察",
+    "errors": "after 无取消入口。世界或宿主退出取消时 current=null，changed=false、writeInvoked=false。原生异常不承诺撤销已经发生的携带槽变化。",
+    "example": "const unsubscribe = events.after(\"entity.carryingBlock.set.after\", event => {\n  const result = event.data;\n  console.log(result.entityId, result.accepted, result.reason, result.changed, result.writeInvoked);\n  if (result.current) console.log(result.current.carryingBlockAvailable, result.current.block);\n});\nconsole.log(typeof unsubscribe);"
+  },
   {
     id: "Game.entity.getOffers",
     category: "game",
@@ -6912,6 +6988,18 @@ id: "mcpe.Entity.get",
       'const { Storage, mcpe } = require("@mcpe/api");\nconst result = await Storage.batch([\n  { op: "set", key: "settings", value: { sound: true } },\n  { op: "set", key: "selection", value: null, expected: undefined },\n  { op: "remove", key: "temporary-cache" }\n]);\nconsole.log(result.applied, result.current);\nconst cleaned = await mcpe.storage.batch([{ op: "remove", key: "old-setting" }]);\nconsole.log(cleaned.applied);',
   },
   {
+    id: "Runtime.getLoadPlan",
+    category: "runtime",
+    side: "both",
+    signature: "Runtime.getLoadPlan(): Promise<ModLoadPlanSnapshot>",
+    description: "读取宿主当前的依赖解析与暂存加载计划。快照包含模组顺序、发现的模组及状态、选中的精确库提供者与诊断。宿主在互斥锁内复制结果，启动阶段也可查询。resolved 与 order 描述进入加载计划的状态，异步脚本错误通过 MCPE-Mod 日志报告。可选库提供者后来暂存失败时，libraries 保留解析选择，调用可用性仍由库接口检查。无需额外清单能力。",
+    returns: "Promise<ModLoadPlanSnapshot>",
+    thread: "Node -> 宿主互斥快照 -> Node",
+    async: "异步 · side both",
+    errors: "参数须为空。额外参数返回 INVALID_RUNTIME_LOAD_PLAN_ARGUMENTS，宿主停止返回 ENGINE_STOPPING，模组上下文不存在返回 MOD_NOT_FOUND。",
+    example: "const plan = await Runtime.getLoadPlan();\nconsole.log(plan.order);\nfor (const mod of plan.mods) console.log(mod.modId, mod.version, mod.state);\nfor (const diagnostic of plan.diagnostics) console.log(diagnostic.code, diagnostic.message);",
+  },
+  {
     id: "Runtime.current",
     category: "runtime",
     side: "both",
@@ -9262,6 +9350,18 @@ apiEntries.push(
     "errors": "需要 render.submit 和有效层 ID。未连接世界调用返回 WORLD_NOT_CONNECTED。 模组卸载后新调用返回 MOD_UNLOADED。普通请求选项保持已入队绘制的生命周期处理。",
     "example": "if (!(await mcpe.runtime.hasClientSurface())) throw new Error(\"CLIENT_ONLY_API\");\nif (!(await mcpe.runtime.connection()).connected) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst result = await mcpe.render.removeLayer(\"quest\");\nconsole.log(result.layerId, result.removed);",
     "side": "client"
+  },
+  {
+    "id": "mcpe.Runtime.getLoadPlan",
+    "category": "oop",
+    "side": "both",
+    "signature": "mcpe.runtime.getLoadPlan(): Promise<ModLoadPlanSnapshot>",
+    "description": "读取当前宿主依赖解析与暂存计划的值副本，包含受阻模组和诊断。此包装复用 Runtime.getLoadPlan，启动阶段可查询。resolved 表示进入计划，异步脚本错误由宿主日志报告。",
+    "returns": "Promise<ModLoadPlanSnapshot>",
+    "thread": "Node -> 宿主互斥快照 -> Node",
+    "async": "异步 · side both",
+    "errors": "沿 Runtime.getLoadPlan 返回宿主和模组错误，包装卸载后返回 MOD_UNLOADED。",
+    "example": "const plan = await mcpe.runtime.getLoadPlan();\nconst blocked = plan.mods.filter(mod => mod.state === \"blocked\");\nconsole.log(blocked.map(mod => mod.modId));\nfor (const library of plan.libraries) console.log(library.consumerModId, library.libraryId, library.providerModId, library.version);"
   },
   {
     "id": "mcpe.Runtime.current",

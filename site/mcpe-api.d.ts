@@ -352,6 +352,10 @@ declare module "@mcpe/bridge" {
     "entity.offers.set.before": EntityOffersSetBeforePayload;
     /** 交易资料写入结算，current 为实际原生当前值或 null。 */
     "entity.offers.set.after": EntityOffersSetAfterPayload;
+    /** EnderMan 携带方块写入前的可取消事件。 */
+    "entity.carryingBlock.set.before": EntityCarryingBlockSetBeforePayload;
+    /** 携带方块写入完成或拒绝后的真实状态。 */
+    "entity.carryingBlock.set.after": EntityCarryingBlockSetAfterPayload;
     /** 同一方块 aux 状态修改前的权威可取消 gate。 */
     "world.blockData.set.before": WorldBlockDataSetBeforePayload;
     /** aux 状态写入结算，包含原生回调后的实际当前值。 */
@@ -2759,8 +2763,9 @@ declare module "@mcpe/bridge" {
     readonly writeInvoked: boolean;
     readonly executedOn: "server";
     readonly authoritative: true;
-    readonly tick: number;
-    readonly revision: number;
+    /** 正常游戏线程结算提供，世界或宿主关闭直接取消时可以省略。 */
+    readonly tick?: number;
+    readonly revision?: number;
   }
 
   export interface EntityOffersMutationResult extends Omit<EntityOffersSetAfterPayload, "sourceModId" | "accepted" | "previous" | "current"> {
@@ -2768,6 +2773,66 @@ declare module "@mcpe/bridge" {
     readonly gated: true;
     readonly previous: readonly EntityTradeOffer[];
     readonly current: readonly EntityTradeOffer[];
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  /** EnderMan 原生携带槽仅存储资源名和 0..255 aux，null 表示空槽。 */
+  export interface EntityCarryingBlockDescriptor {
+    readonly id: string;
+    /** 省略为 0，必须为 0..255 整数。 */
+    readonly aux?: number;
+  }
+
+  /** 服务端 EnderMan 携带槽值副本，支持基于 EnderMan 的自定义实体。 */
+  export interface EntityCarryingBlockSnapshot {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    /** false 表示原资料仍保留且无法解析，block 为 null。 */
+    readonly carryingBlockAvailable: boolean;
+    /** 可用空槽为 null。携带槽不保存方块实体、容器、地图或命名 states。 */
+    readonly block: EntityCarryingBlockDescriptor | null;
+    readonly observedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  /** 携带槽写入的可取消 before 值，最多等待 20 个游戏 tick。 */
+  export interface EntityCarryingBlockSetBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId: ModId;
+    readonly previous: EntityCarryingBlockSnapshot;
+    readonly block: EntityCarryingBlockDescriptor | null;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 真实携带槽写入结算，原生异常后保留已经发生的实际变化。 */
+  export interface EntityCarryingBlockSetAfterPayload extends Omit<EntityCarryingBlockSetBeforePayload, "previous" | "block"> {
+    readonly previous?: EntityCarryingBlockSnapshot;
+    readonly block?: EntityCarryingBlockDescriptor | null;
+    readonly accepted: boolean;
+    readonly reason?: string;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly current: EntityCarryingBlockSnapshot | null;
+    /** 正常游戏线程结算提供，世界关闭直接取消时可以省略。 */
+    readonly tick?: number;
+    readonly revision?: number;
+  }
+
+  export interface EntityCarryingBlockMutationResult extends Omit<EntityCarryingBlockSetAfterPayload, "sourceModId" | "previous" | "current" | "accepted"> {
+    readonly accepted: true;
+    readonly gated: true;
+    readonly previous: EntityCarryingBlockSnapshot;
+    readonly current: EntityCarryingBlockSnapshot;
+    readonly tick: number;
+    readonly revision: number;
   }
 
   /** Mob 当前装备槽的 JSON 值快照。 */
@@ -7183,6 +7248,21 @@ declare module "@mcpe/bridge" {
   };
 
   export interface GameEntityApi {
+    /** 读取 EnderMan 携带方块值副本。@side server。需要 world.read，未知原资料返回 carryingBlockAvailable=false/block=null。 */
+    /** @param worldId 权威世界的稳定标识。 */
+    /** @param entityId EnderMan 的十进制 EntityUniqueID，支持以 EnderMan 为基础的自定义实体。 */
+    /** @param dimensionId 目标所在的已创建内建或自定义维度。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队读取。 */
+    /** @throws ENTITY_NOT_ENDERMAN，以及标准世界、维度、实例、权限和 side 错误。 */
+    getCarryingBlock(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityCarryingBlockSnapshot>;
+    /** 设置或清空 EnderMan 携带槽。@side server。需要 world.write，使用 entity.carryingBlock.set.before/after。 */
+    /** @param worldId 权威世界的稳定标识。 */
+    /** @param entityId EnderMan 的十进制 EntityUniqueID。 */
+    /** @param dimensionId 目标所在的已创建内建或自定义维度。 */
+    /** @param block 命名空间方块资源名和 0..255 aux，null 清空。air 仅允许 aux=0 并按清空处理。携带槽只保存原生 id/aux，额外字段直接拒绝。调用只修改携带槽，保留原生取放方块与死亡掉落行为。 */
+    /** @param options 调用选项，before 最多等待 20 游戏 tick，signal/timeoutMs 不取消已入队写入。恢复时重验原实例、原可写区块、携带变更代次、相关定义、权限和世界世代。 */
+    /** @throws CARRYING_BLOCK_DATA_UNRESOLVED 表示保留未知原资料并拒绝覆盖。另有 ENTITY_NOT_ENDERMAN、INVALID_CARRYING_BLOCK、BLOCK_DATA_OUT_OF_RANGE、BLOCK_NOT_FOUND、BLOCK_DEFINITION_UNAVAILABLE、ENTITY_CARRYING_BLOCK_STATE_CHANGED、EVENT_GATE_*、ENTITY_CARRYING_BLOCK_NATIVE_EXCEPTION。 */
+    setCarryingBlock(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, block: EntityCarryingBlockDescriptor | null, options?: RequestOptions): Promise<EntityCarryingBlockMutationResult>;
     /** 读取 Villager 的交易资料值副本。@side server。需要 world.read，含原生 Villager 与以其为基础的自定义实体。 */
     /** @param worldId 权威世界的稳定标识。 */
     /** @param entityId Villager 的十进制 EntityUniqueID。 */
@@ -10744,10 +10824,64 @@ declare module "@mcpe/bridge" {
     readonly executionSide: ExecutionSide;
   }
 
+  /** 当前宿主发现的模组及其依赖解析状态。resolved 表示进入加载计划。 */
+  export interface ModLoadPlanEntry {
+    /** 清单模组标识。 */
+    readonly modId: ModId;
+    /** 安装包的精确版本。 */
+    readonly version: string;
+    /** 清单允许的执行端。 */
+    readonly executionSide: ExecutionSide;
+    /** 发现、校验、解析或阻塞状态。脚本异步初始化错误另通过宿主日志报告。 */
+    readonly state: "discovered" | "validated" | "resolved" | "blocked";
+  }
+
+  /** 依赖图选定的库提供者，描述解析与暂存计划。 */
+  export interface ModLibrarySelection {
+    /** 声明使用此库的消费者。 */
+    readonly consumerModId: ModId;
+    /** 库标识。 */
+    readonly libraryId: LibraryId;
+    /** 清单中提供此库的模组。 */
+    readonly providerModId: ModId;
+    /** 选中库的精确 SemVer 版本。 */
+    readonly version: string;
+    /** 实际运行时类别。 */
+    readonly kind: "js" | "dex" | "native";
+    /** 提供者声明的库作用域。 */
+    readonly scope: LibraryScope;
+  }
+
+  /** 解析、暂存或同步加载过程中记录的诊断。 */
+  export interface ModLoadDiagnostic {
+    /** 相关模组标识，宿主全局诊断为空字符串。 */
+    readonly modId: string;
+    /** 稳定诊断码，例如 DEPENDENCY_MISSING 或 LOAD_ORDER_CYCLE_EDGE_IGNORED。 */
+    readonly code: string;
+    /** 当前诊断的具体原因。 */
+    readonly message: string;
+    /** true 表示警告，false 表示对应步骤失败。 */
+    readonly warning: boolean;
+  }
+
+  /** 当前依赖解析与暂存加载计划的 JSON 值副本。 */
+  export interface ModLoadPlanSnapshot {
+    /** 经过依赖排序且可进入同步加载的模组标识顺序。 */
+    readonly order: readonly ModId[];
+    /** 当前启动执行侧扫描到的模组状态，包含受阻模组。 */
+    readonly mods: readonly ModLoadPlanEntry[];
+    /** 解析选中的库。可选提供者后来暂存失败时，这里仍保留解析记录。 */
+    readonly libraries: readonly ModLibrarySelection[];
+    /** 当前计划保存的诊断。异步脚本错误写入宿主日志。 */
+    readonly diagnostics: readonly ModLoadDiagnostic[];
+  }
+
   /** 当前模组运行时、依赖和能力查询 API。 */
   export interface RuntimeApi {
     /** 读取模组信息和 manifest 直接依赖声明。version 是声明的版本范围，精确库版本另用 resolveLibrary 查询。executionSide 是许可范围，不等于当前实际运行端。 */
     current(): Promise<CurrentModInfo>;
+    /** @side both。读取宿主在互斥锁内复制的依赖解析与暂存计划，启动阶段也可查询。resolved 与 order 描述加载计划，脚本异步错误通过 MCPE-Mod 日志报告。无需额外清单能力。 */
+    getLoadPlan(): Promise<ModLoadPlanSnapshot>;
     /** 返回当前模组默认的世界执行侧。本地房主的 both 模组使用共享服务端，明确 client 模组使用本机视图；无活动世界为 none。 */
     side(): Promise<RuntimeSide>;
     /** 判断当前脚本是否运行在服务端上下文。 */
@@ -11218,6 +11352,16 @@ declare module "@mcpe/bridge" {
     /** @param options 调用选项，signal/timeoutMs 不取消已入队读取。 */
     /** @throws MERCHANT_OFFERS_UNRESOLVED 表示完整原始 Offers 仍保留；Entity.get 的 offersAvailable 可发现该状态。 */
     getOffers(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityOffersSnapshot>;
+    /** 读取 EnderMan 携带槽。@side server。需要 world.read。Player 显式 ID 继承调用返回 ENTITY_NOT_ENDERMAN，隐式空 ID 返回 ENTITY_ID_REQUIRED。 */
+    /** @param dimensionId 目标所在的已创建维度资源标识。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队读取。 */
+    getCarryingBlock(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityCarryingBlockSnapshot>;
+    /** 设置或清空 EnderMan 原生携带槽。@side server。需要 world.write。Player 显式 ID 继承调用返回 ENTITY_NOT_ENDERMAN，隐式空 ID 返回 ENTITY_ID_REQUIRED。 */
+    /** @param dimensionId 目标所在的已创建维度资源标识。 */
+    /** @param block 命名空间方块资源名和 0..255 aux，null 清空。仅支持原生 id/aux，其他字段拒绝。未知原资料拒绝覆盖。 */
+    /** @param options 调用选项，before 最多等待 20 游戏 tick，恢复时重验原实例、原区块、原携带资料及定义。 */
+    /** @throws CARRYING_BLOCK_DATA_UNRESOLVED、ENTITY_NOT_ENDERMAN、ENTITY_CARRYING_BLOCK_STATE_CHANGED，以及 Game.entity.setCarryingBlock 的权限、校验和门禁错误。 */
+    setCarryingBlock(dimensionId: DimensionId, block: EntityCarryingBlockDescriptor | null, options?: RequestOptions): Promise<EntityCarryingBlockMutationResult>;
     /** 通过可取消门禁完整替换 Villager 交易资料。@side server。需要 world.write；Player 继承此方法时返回 ENTITY_NOT_VILLAGER。 */
     /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
     /** @param offers 完整新列表，空数组清空。原交易无法解析时拒绝覆盖，支持 ItemDescriptor 的命名空间 ID 和 typed userData。 */
