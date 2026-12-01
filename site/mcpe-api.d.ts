@@ -75,18 +75,33 @@ declare module "@mcpe/bridge" {
   /** List 的单一元素标签类型。不支持嵌套 List 标签类型。 */
   export type NbtListElementType = Exclude<NbtTagType, "list">;
 
-  /** 将类型和值显式成对表示，避免 JSON 数字丢失 NBT 的整数宽度或浮点类别。 */
+  /** NBT 字段名的原始字节。每项为 0..255，用于完整保留含 NUL 或无效 UTF-8 的名称。 */
+  export interface NbtCompoundEntry {
+    /** 字段名的原始字节，包含 NUL 时也完整保留。 */
+    readonly name: readonly number[];
+    /** 当前字段的显式标签和值。 */
+    readonly value: TypedNbtValue;
+  }
+
+  /** Compound 常规字段映射或显式字节名称条目。读取 encoding 后可区分两种 value 形状。 */
+  export type TypedNbtCompound =
+    | { readonly type: "compound"; readonly encoding?: never; readonly value: Readonly<Record<string, TypedNbtValue>> }
+    | { readonly type: "compound"; readonly encoding: "entries"; readonly value: readonly NbtCompoundEntry[] };
+
+  /** 显式标签类型和值。bytes 保留任意文本字节，ieee754le 保留有限浮点数的位模式，entries 保留任意 Compound 字段名。普通 JSON 表示能精确往返时沿用原形状。 */
   export type TypedNbtValue =
     | { readonly type: "byte"; readonly value: number }
     | { readonly type: "short"; readonly value: number }
     | { readonly type: "int"; readonly value: number }
     | { readonly type: "int64"; readonly value: string }
-    | { readonly type: "float"; readonly value: number }
-    | { readonly type: "double"; readonly value: number }
-    | { readonly type: "string"; readonly value: string }
+    | { readonly type: "float"; readonly encoding?: never; readonly value: number }
+    | { readonly type: "double"; readonly encoding?: never; readonly value: number }
+    | { readonly type: "float" | "double"; readonly encoding: "ieee754le"; readonly value: readonly number[] }
+    | { readonly type: "string"; readonly encoding?: never; readonly value: string }
+    | { readonly type: "string"; readonly encoding: "bytes"; readonly value: readonly number[] }
     | { readonly type: "byteArray"; readonly value: readonly number[] }
     | { readonly type: "intArray"; readonly value: readonly number[] }
-    | { readonly type: "compound"; readonly value: Readonly<Record<string, TypedNbtValue>> }
+    | TypedNbtCompound
     | {
         readonly type: "list";
         readonly elementType: NbtListElementType;
@@ -94,10 +109,7 @@ declare module "@mcpe/bridge" {
       };
 
   /** 用户数据根值必须为 Compound；所有子值和数组/list 元素都显式带 NBT 标签类型。 */
-  export interface ItemUserData {
-    readonly type: "compound";
-    readonly value: Readonly<Record<string, TypedNbtValue>>;
-  }
+  export type ItemUserData = TypedNbtCompound;
 
   /** 命名空间资源 ID，例如 minecraft:apple 或 example:magic_apple。 */
   export type ItemIdentifier = `${string}:${string}`;
@@ -524,6 +536,9 @@ declare module "@mcpe/bridge" {
     /** 掉落物寿命写入前的可取消事件，获准后提交真实原生计时配置。 */
     "entity.item.lifetime.set.before": EntityItemLifetimeBeforePayload;
     "entity.item.lifetime.set.after": EntityItemLifetimeAfterPayload;
+    /** 原位替换掉落物完整堆叠的可取消权威事件。 */
+    "entity.item.stack.set.before": EntityItemStackBeforePayload;
+    "entity.item.stack.set.after": EntityItemStackAfterPayload;
     /** 对 AgableMob 原生年龄写入的可取消服务端门禁。 */
     "entity.age.set.before": EntityAgeBeforePayload;
     "entity.age.set.after": EntityAgeAfterPayload;
@@ -1812,6 +1827,36 @@ declare module "@mcpe/bridge" {
     readonly tick: number;
     readonly observedOn: "server";
     readonly authoritative: true;
+  }
+
+  /** 原位替换掉落物堆叠前的完整权威状态。 */
+  export interface EntityItemStackBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId?: ModId;
+    readonly operation: "setItemStack";
+    /** 已规范化并解析为原生物品的完整请求，包含实际 count、aux 和完整 typed NBT。 */
+    readonly item: ItemDescriptor;
+    readonly previous: EntityItemState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 堆叠写入与同步的真实结果。发包失败仍可能已经写入，以 changed/writeInvoked/current 判断实际状态。 */
+  export interface EntityItemStackAfterPayload extends Omit<EntityItemStackBeforePayload, "previous" | "entityInstanceId"> {
+    readonly entityInstanceId?: string;
+    readonly previous?: EntityItemState;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    /** true 表示向当前相关协商观察者提交同步包成功，沿可靠有序传输继续递送。 */
+    readonly synchronized: boolean;
+    readonly current?: EntityItemState;
+    readonly reason?: string;
+    readonly tick: number;
+    readonly revision: number;
   }
 
   /** 掉落物年龄或寿命写入前的权威状态。 */
@@ -6475,6 +6520,18 @@ declare module "@mcpe/bridge" {
     readonly revision: number;
   }
 
+  /** 原位替换成功后的实际状态与同步提交结果。 */
+  export interface EntityItemStackMutationResult extends EntityItemStackBeforePayload {
+    readonly accepted: true;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly synchronized: true;
+    readonly current: EntityItemState;
+    readonly tick: number;
+    readonly revision: number;
+    readonly gated: true;
+  }
+
   /** 掉落物年龄或寿命写入成功后的真实结算。设置年龄或寿命不立即移除实体，原生下一 tick 继续检查到期。 */
   export interface EntityItemLifetimeMutationResult extends EntityItemLifetimeBeforePayload {
     readonly accepted: true;
@@ -7581,6 +7638,14 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
     /** @param options 兼容调用选项，已入队的游戏线程读取由世界生命周期结算。 */
     getItemState(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityItemState>;
+    /** @side server。需要 world.write。原位替换活动 ItemEntity 的完整堆叠，保存原生 Item NBT，保留年龄、寿命、拾取延迟及来源。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 已解析掉落物的十进制 EntityUniqueID，历史未知 Item 返回 ITEM_DATA_UNRESOLVED。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param item 非空物品描述。count 默认 1，范围 1..254 且不超过原生实际最大堆叠；aux 默认 0，范围 -32768..32767；userData 为完整 typed compound NBT。清除实体使用 remove。 */
+    /** @param options 经过 entity.item.stack.set.before/after，20 游戏 tick 超时拒绝；复核原实例、原可写区块、完整旧物品、注册定义及相关观察者会话和追踪代次。signal/timeoutMs 不取消入队请求。 */
+    /** @throws ITEM_STACK_PROTOCOL_UNSUPPORTED 表示相关远程观察者缺少 bit18 协商；状态变化、取消、超时和同步失败按对应错误拒绝。同步失败可能已写入，after 的 changed/writeInvoked/current 保留真实结果，未发送 revision 会继续重试。 */
+    setItemStack(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, item: ItemDescriptor, options?: RequestOptions): Promise<EntityItemStackMutationResult>;
     /** @side server。需要 world.read。读取 AgableMob 子类的真实 Age、ForcedAge、幼年状态与尺寸。 */
     /** @param worldId 当前权威世界标识。 */
     /** @param entityId 动物或村民等 AgableMob 的十进制 EntityUniqueID。 */
@@ -8502,7 +8567,7 @@ declare module "@mcpe/bridge" {
     readonly ready: Promise<void>;
     /** 注册是否仍然有效。 */
     readonly active: boolean;
-    /** 幂等注销。等待中的调用以 COMMAND_UNREGISTERED 完成；模组卸载时自动注销。 */
+    /** 幂等注销。提交时立即撤销回调身份，尚未安装的登记无法在卸载后写入指令表；已安装指令按原注册实例移除。等待中的调用以 COMMAND_UNREGISTERED 完成，模组卸载和首入口失败自动注销。 */
     unregister(): Promise<void>;
   }
 
@@ -9289,7 +9354,7 @@ declare module "@mcpe/bridge" {
     readonly rotateZQuarterTurns?: number;
     /** 旋转后沿三个轴缩放，围绕方块中心 (0.5, 0.5, 0.5) 缩放；每个分量须为有限数值且在 (0, 4]，省略时为 1。90 度旋转使用精确轴置换，法线先旋转再按各轴逆缩放并归一化。 */
     readonly scale?: Vec3;
-    /** 缩放后沿三个轴平移；各分量须为有限数值且在 -1..1，省略时为 0。最终几何可超出基础方块的 0..1 局部范围。 */
+    /** 缩放后沿三个轴平移；各分量须为有限数值且在 -1..1，省略时为 0。最终几何可超出基础方块的 0..1 局部范围。碰撞与射线按全部已物化几何的实际正负空间界查找原方块所属格，渲染遮挡比较真正接触的世界平面。渲染包围、读取视图和脏区重建也覆盖跨格部分。 */
     readonly translation?: Vec3;
   }
 
@@ -11573,6 +11638,11 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
     /** @param options 兼容调用选项，读取在游戏线程完成。 */
     getItemState(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityItemState>;
+    /** @side server。需要 world.write。原位替换已解析 ItemEntity 的完整堆叠，并向当前相关协商客户端同步同一实体。原计时和来源保留。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param item 非空描述，count 默认 1，接受 1..254 且不超过原生最大堆叠；aux 为有符号 short，userData 为完整 typed NBT。 */
+    /** @param options before 可取消，20 游戏 tick 超时拒绝；提交前复核完整旧物品、定义、原实体/区块及观察者追踪状态。缺协议能力拒绝，发包失败后的实际写入由 after 报告。 */
+    setItemStack(dimensionId: DimensionId, item: ItemDescriptor, options?: RequestOptions): Promise<EntityItemStackMutationResult>;
     /** @side server。需要 world.read。读取此 AgableMob 的原生年龄、强制成长与实际尺寸。 */
     /** @param dimensionId 当前维度。 */
     /** @param options 兼容选项，不取消已经入队的读取。 */
