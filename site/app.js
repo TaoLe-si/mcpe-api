@@ -15,6 +15,10 @@ const categories = {
   runtime: "运行时",
 };
 const serverOnlyApis = new Set([
+  "Game.entity.getFallingBlock",
+  "Game.entity.setFallingBlock",
+  "mcpe.Entity.getFallingBlock",
+  "mcpe.Entity.setFallingBlock",
   "Game.entity.getCarryingBlock",
   "Game.entity.setCarryingBlock",
   "mcpe.Entity.getCarryingBlock",
@@ -239,6 +243,78 @@ function errorText(entry) {
   );
 }
 const apiEntries = [
+  {
+    "id": "Game.entity.getFallingBlock",
+    "category": "game",
+    "side": "server",
+    "signature": "Game.entity.getFallingBlock(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityFallingBlockSnapshot>",
+    "description": "读取 FallingBlock 的原生方块资料与生命周期值副本，包含 block、fallingBlockAvailable、下落时间、移除状态和冲击状态。已创建内建或自定义维度均可使用。未知 Tile/Data/Time 继续保留，返回 fallingBlockAvailable=false 和 block=null。",
+    "returns": "Promise<EntityFallingBlockSnapshot>",
+    "thread": "Node -> 服务端游戏线程 -> Node",
+    "async": "异步 · server only · world.read",
+    "errors": "需要 world.read。其他实体和显式 Player 返回 ENTITY_NOT_FALLING_BLOCK，维度不存在、实体已消失、权限与 side 按对应错误拒绝。读取不会推进下落。",
+    "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [falling] = await Game.entity.query(connection.worldId, { type: \"minecraft:falling_block\", limit: 1 });\nif (falling) {\n  const state = await Game.entity.getFallingBlock(connection.worldId, falling.id, falling.dimensionId);\n  console.log(state.fallingBlockAvailable, state.block, state.fallTimeTicks, state.removalState);\n}"
+  },
+  {
+    "id": "Game.entity.setFallingBlock",
+    "category": "game",
+    "side": "server",
+    "signature": "Game.entity.setFallingBlock(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, block: EntityFallingBlockDescriptor, options?: RequestOptions): Promise<EntityFallingBlockMutationResult>",
+    "description": "替换尚在下落的 FallingBlock 原生方块资料，完整预检后通过 20 游戏 tick 可取消门禁。输入只接受非 AIR 命名空间 ID 与 0..255 aux，写入保留当前下落时间、位置和运动，并按原生 HeavyBlock 更新冲击派生值。",
+    "returns": "Promise<EntityFallingBlockMutationResult>",
+    "thread": "Node -> 服务端游戏线程 -> Node",
+    "async": "异步 · server only · world.write",
+    "errors": "需要 world.write。FALLING_BLOCK_DATA_UNRESOLVED 拒绝覆盖未知原值，FALLING_BLOCK_REMOVAL_PENDING 拒绝已经落地等待移除的实体。null 或额外字段返回 INVALID_FALLING_BLOCK，AIR 返回 FALLING_BLOCK_AIR_UNSUPPORTED，aux 越界返回 BLOCK_DATA_OUT_OF_RANGE。恢复时原实例、原区块、旧方块、资料代次、定义或冲击状态变化返回 ENTITY_FALLING_BLOCK_STATE_CHANGED。after 按实际 current/changed/writeInvoked 报告原生异常结果。",
+    "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [falling] = await Game.entity.query(connection.worldId, { type: \"minecraft:falling_block\", limit: 1 });\nif (falling && falling.fallingBlockAvailable !== false) {\n  const state = await Game.entity.getFallingBlock(connection.worldId, falling.id, falling.dimensionId);\n  if (state.removalState === 0) {\n    const result = await Game.entity.setFallingBlock(connection.worldId, falling.id, falling.dimensionId,\n      { id: \"minecraft:sand\", aux: 1 });\n    console.log(result.changed, result.current.block, result.current.fallTimeTicks);\n  }\n}"
+  },
+  {
+    "id": "mcpe.Entity.getFallingBlock",
+    "category": "oop",
+    "side": "server",
+    "signature": "entity.getFallingBlock(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityFallingBlockSnapshot>",
+    "description": "使用绑定的世界和实体 ID 读取 FallingBlock 资料。游戏线程重新解析目标与显式维度，返回原生方块、可用性和生命周期状态。",
+    "returns": "Promise<EntityFallingBlockSnapshot>",
+    "thread": "Node -> 服务端游戏线程 -> Node",
+    "async": "异步 · server only · world.read",
+    "errors": "需要 world.read。显式 Player 继承调用返回 ENTITY_NOT_FALLING_BLOCK，隐式空 ID 句柄返回 ENTITY_ID_REQUIRED。未知资料允许读取 false/null，其他错误沿 Game.entity.getFallingBlock。",
+    "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [falling] = await world.queryEntities({ type: \"minecraft:falling_block\", limit: 1 });\nif (falling) {\n  const state = await world.entity(falling.id).getFallingBlock(falling.dimensionId);\n  console.log(state.block, state.brokenOnImpact, state.hurtEntities);\n}"
+  },
+  {
+    "id": "mcpe.Entity.setFallingBlock",
+    "category": "oop",
+    "side": "server",
+    "signature": "entity.setFallingBlock(dimensionId: DimensionId, block: EntityFallingBlockDescriptor, options?: RequestOptions): Promise<EntityFallingBlockMutationResult>",
+    "description": "通过 before/after 门禁写入 FallingBlock 的方块资料，包装层先复制 ID/aux。自然同区块下落可以继续，写入保持当前 timer、位置和速度，已落地等待清理时拒绝修改。",
+    "returns": "Promise<EntityFallingBlockMutationResult>",
+    "thread": "Node -> 服务端游戏线程 -> Node",
+    "async": "异步 · server only · world.write",
+    "errors": "需要 world.write。未知原值拒覆盖，AIR/null/额外字段拒绝。显式 Player 返回 ENTITY_NOT_FALLING_BLOCK，隐式空 ID 返回 ENTITY_ID_REQUIRED。定义和原实例/区块/资料/移除/冲击状态的恢复检查沿 Game.entity.setFallingBlock。",
+    "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [falling] = await world.queryEntities({ type: \"minecraft:falling_block\", limit: 1 });\nif (falling && falling.fallingBlockAvailable !== false) {\n  const entity = world.entity(falling.id);\n  const state = await entity.getFallingBlock(falling.dimensionId);\n  if (state.removalState === 0) {\n    const result = await entity.setFallingBlock(falling.dimensionId, { id: \"minecraft:gravel\", aux: 0 });\n    console.log(result.previous.block, result.current.block, result.writeInvoked);\n  }\n}"
+  },
+  {
+    "id": "entity.fallingBlock.set.before",
+    "category": "events",
+    "side": "server",
+    "signature": "events.before(\"entity.fallingBlock.set.before\", handler): unsubscribe",
+    "description": "FallingBlock 方块资料写入前的可取消事件，提供源模组、世界/实体/维度、previous 实际快照和请求 block。任一监听器取消即拒绝，最多等待 20 游戏 tick。",
+    "returns": "取消订阅函数",
+    "thread": "游戏线程挂起写入 -> Node 监听器 -> 后续游戏 tick",
+    "async": "异步 · 可取消",
+    "errors": "event.cancel() 拒绝动作。未知资料和已落地实体可在 before 开始前拒绝。自然时间推进允许，资料或落地/冲击状态改变时旧请求拒绝。",
+    "example": "const unsubscribe = events.before(\"entity.fallingBlock.set.before\", event => {\n  if (event.data.block.id === \"minecraft:anvil\" && event.data.previous.fallTimeTicks > 80) event.cancel();\n});\nconsole.log(typeof unsubscribe);"
+  },
+  {
+    "id": "entity.fallingBlock.set.after",
+    "category": "events",
+    "side": "server",
+    "signature": "events.after(\"entity.fallingBlock.set.after\", handler): unsubscribe",
+    "description": "FallingBlock 写入完成或拒绝后的真实结算，accepted/reason、changed、writeInvoked 和 current 报告实际结果。原生部分写入或标脏异常时仍提供可读取的当前资料。",
+    "returns": "取消订阅函数",
+    "thread": "游戏线程 -> Node 监听器",
+    "async": "异步 · 只读观察",
+    "errors": "after 无取消入口。世界或宿主关闭时 current 可以为 null，资料写入尚未执行则 changed=false、writeInvoked=false。已经发生的原生变化继续保留。",
+    "example": "const unsubscribe = events.after(\"entity.fallingBlock.set.after\", event => {\n  const result = event.data;\n  console.log(result.entityId, result.accepted, result.reason, result.changed, result.writeInvoked);\n  if (result.current) console.log(result.current.block, result.current.removalState);\n});\nconsole.log(typeof unsubscribe);"
+  },
   {
     "id": "Game.entity.getCarryingBlock",
     "category": "game",

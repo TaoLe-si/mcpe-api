@@ -368,6 +368,10 @@ declare module "@mcpe/bridge" {
     "entity.carryingBlock.set.before": EntityCarryingBlockSetBeforePayload;
     /** 携带方块写入完成或拒绝后的真实状态。 */
     "entity.carryingBlock.set.after": EntityCarryingBlockSetAfterPayload;
+    /** FallingBlock 方块资料写入前的可取消事件。 */
+    "entity.fallingBlock.set.before": EntityFallingBlockSetBeforePayload;
+    /** 下落方块写入完成或拒绝后的实际状态。 */
+    "entity.fallingBlock.set.after": EntityFallingBlockSetAfterPayload;
     /** 同一方块 aux 状态修改前的权威可取消 gate。 */
     "world.blockData.set.before": WorldBlockDataSetBeforePayload;
     /** aux 状态写入结算，包含原生回调后的实际当前值。 */
@@ -2876,6 +2880,72 @@ declare module "@mcpe/bridge" {
     readonly gated: true;
     readonly previous: EntityCarryingBlockSnapshot;
     readonly current: EntityCarryingBlockSnapshot;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  /** FallingBlock 原生资料仅保存命名空间方块 ID 和 aux，写入必须为非 AIR 方块。 */
+  export interface EntityFallingBlockDescriptor {
+    readonly id: string;
+    /** 0..255 整数，省略为 0。 */
+    readonly aux?: number;
+  }
+
+  /** 服务端下落方块的实际资料与生命周期快照。 */
+  export interface EntityFallingBlockSnapshot {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    /** false 表示完整原 Tile/Data/Time 仍保留但未激活。 */
+    readonly fallingBlockAvailable: boolean;
+    /** 未解析或当前原生资料为空时为 null。 */
+    readonly block: EntityFallingBlockDescriptor | null;
+    /** 原生下落计时。setFallingBlock 保留当前值，正常 tick 继续推进。 */
+    readonly fallTimeTicks: number;
+    /** 0 为下落，1 为已经落地并等待移除。 */
+    readonly removalState: number;
+    readonly removalTicks: number;
+    readonly brokenOnImpact: boolean;
+    /** 由当前 HeavyBlock::falling 原生规则派生，铁砧为 true。 */
+    readonly hurtEntities: boolean;
+    readonly creative: boolean;
+    readonly observedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  export interface EntityFallingBlockSetBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId: ModId;
+    readonly previous: EntityFallingBlockSnapshot;
+    readonly block: EntityFallingBlockDescriptor;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 原生异常也报告实际 current，已经发生的资料变化继续保留。 */
+  export interface EntityFallingBlockSetAfterPayload extends Omit<EntityFallingBlockSetBeforePayload, "previous" | "block"> {
+    readonly previous?: EntityFallingBlockSnapshot;
+    readonly block?: EntityFallingBlockDescriptor;
+    readonly accepted: boolean;
+    readonly reason?: string;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly current: EntityFallingBlockSnapshot | null;
+    /** 世界或宿主关闭直接取消时可以省略。 */
+    readonly tick?: number;
+    readonly revision?: number;
+  }
+
+  export interface EntityFallingBlockMutationResult extends Omit<EntityFallingBlockSetAfterPayload, "sourceModId" | "previous" | "current" | "accepted"> {
+    readonly accepted: true;
+    readonly gated: true;
+    readonly previous: EntityFallingBlockSnapshot;
+    readonly current: EntityFallingBlockSnapshot;
     readonly tick: number;
     readonly revision: number;
   }
@@ -7307,6 +7377,21 @@ declare module "@mcpe/bridge" {
   };
 
   export interface GameEntityApi {
+    /** 读取下落方块的原生资料。@side server。需要 world.read，未知原值返回 fallingBlockAvailable=false/block=null。 */
+    /** @param worldId 权威世界的稳定标识。 */
+    /** @param entityId FallingBlock 的十进制实体唯一 ID。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param options 请求选项，signal/timeoutMs 不取消已入队读取。 */
+    /** @throws ENTITY_NOT_FALLING_BLOCK，以及标准世界、维度、实体、权限与 side 错误。 */
+    getFallingBlock(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityFallingBlockSnapshot>;
+    /** 替换尚在下落的 FallingBlock 原生方块资料。@side server。需要 world.write，使用 entity.fallingBlock.set.before/after。 */
+    /** @param worldId 权威世界的稳定标识。 */
+    /** @param entityId FallingBlock 的十进制实体唯一 ID。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param block 非 AIR 命名空间方块 ID 和 0..255 aux，省略 aux 为 0。null、额外字段及命名 states 均拒绝，原生资料不保存方块实体内容。 */
+    /** @param options 请求选项，before 最多等待 20 游戏 tick。恢复时复核原实例、原可写区块、资料变更代次、原方块及定义、移除与冲击状态。自然同区块下落和时间推进可以继续，写入保留位置、运动及当前 fallTimeTicks，按新原生 HeavyBlock 更新冲击派生值。 */
+    /** @throws FALLING_BLOCK_DATA_UNRESOLVED 保留未知原值并拒覆盖，FALLING_BLOCK_REMOVAL_PENDING 拒绝已落地清理中的实体。另有 ENTITY_NOT_FALLING_BLOCK、INVALID_FALLING_BLOCK、FALLING_BLOCK_AIR_UNSUPPORTED、BLOCK_DATA_OUT_OF_RANGE、BLOCK_*、ENTITY_FALLING_BLOCK_STATE_CHANGED、EVENT_GATE_*、ENTITY_FALLING_BLOCK_NATIVE_EXCEPTION。 */
+    setFallingBlock(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, block: EntityFallingBlockDescriptor, options?: RequestOptions): Promise<EntityFallingBlockMutationResult>;
     /** 读取 EnderMan 携带方块值副本。@side server。需要 world.read，未知原资料返回 carryingBlockAvailable=false/block=null。 */
     /** @param worldId 权威世界的稳定标识。 */
     /** @param entityId EnderMan 的十进制 EntityUniqueID，支持以 EnderMan 为基础的自定义实体。 */
@@ -11438,6 +11523,15 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 目标所在的已创建维度资源标识。 */
     /** @param options 调用选项，signal/timeoutMs 不取消已入队读取。 */
     getCarryingBlock(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityCarryingBlockSnapshot>;
+    /** 读取 FallingBlock 原生资料。@side server。需要 world.read。显式 Player 继承调用返回 ENTITY_NOT_FALLING_BLOCK，隐式空 ID 返回 ENTITY_ID_REQUIRED。 */
+    /** @param dimensionId 实体当前所在的已创建维度资源标识。 */
+    /** @param options 请求选项，signal/timeoutMs 不取消已入队读取。 */
+    getFallingBlock(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityFallingBlockSnapshot>;
+    /** 设置仍在下落的 FallingBlock 方块资料。@side server。需要 world.write。显式 Player 返回 ENTITY_NOT_FALLING_BLOCK，隐式空 ID 返回 ENTITY_ID_REQUIRED。 */
+    /** @param dimensionId 实体当前所在的已创建维度资源标识。 */
+    /** @param block 非 AIR 的命名空间 ID 与 0..255 aux，额外字段拒绝。未知原资料及已落地等待移除状态拒绝写入。 */
+    /** @param options 请求选项，before 最多 20 游戏 tick。保留当前自然下落时间、位置和运动，原实例/原区块/资料/定义/移除/冲击状态改变时拒绝旧请求。 */
+    setFallingBlock(dimensionId: DimensionId, block: EntityFallingBlockDescriptor, options?: RequestOptions): Promise<EntityFallingBlockMutationResult>;
     /** 设置或清空 EnderMan 原生携带槽。@side server。需要 world.write。Player 显式 ID 继承调用返回 ENTITY_NOT_ENDERMAN，隐式空 ID 返回 ENTITY_ID_REQUIRED。 */
     /** @param dimensionId 目标所在的已创建维度资源标识。 */
     /** @param block 命名空间方块资源名和 0..255 aux，null 清空。仅支持原生 id/aux，其他字段拒绝。未知原资料拒绝覆盖。 */
