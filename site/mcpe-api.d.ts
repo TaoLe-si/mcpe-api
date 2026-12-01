@@ -516,6 +516,9 @@ declare module "@mcpe/bridge" {
     /** 掉落物寿命写入前的可取消事件，获准后提交真实原生计时配置。 */
     "entity.item.lifetime.set.before": EntityItemLifetimeBeforePayload;
     "entity.item.lifetime.set.after": EntityItemLifetimeAfterPayload;
+    /** 对 AgableMob 原生年龄写入的可取消服务端门禁。 */
+    "entity.age.set.before": EntityAgeBeforePayload;
+    "entity.age.set.after": EntityAgeAfterPayload;
     /** 删除实体的可取消 before gate 与结果事件。实体按 ID、维度和类型复核。 */
     "entity.remove.before": EntityRemoveBeforePayload;
     "entity.remove.after": EntityRemoveAfterPayload;
@@ -1646,6 +1649,62 @@ declare module "@mcpe/bridge" {
     readonly tick: number;
     readonly revision: number;
     readonly gated: true;
+  }
+
+  /** 服务端 AgableMob 子类的原生年龄及尺寸快照。 */
+  export interface EntityAgeSnapshot {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly type: string;
+    /** 原生有符号 Age，负数表示幼年，正数表示繁殖冷却，0 为成年且无年龄冷却。原有服务器 aiStep 通常向 0 推进两次。 */
+    readonly ageTicks: number;
+    /** 原生 ForcedAge 值，setAge 保留此值。 */
+    readonly forcedAgeTicks: number;
+    /** 原生强制成长粒子计时，setAge 保留此值。 */
+    readonly forcedAgeParticleTicks: number;
+    readonly baby: boolean;
+    /** 当前原生碰撞宽度与高度。 */
+    readonly width: number;
+    readonly height: number;
+    readonly tick: number;
+    readonly observedOn: "server";
+    readonly authoritative: true;
+  }
+  export interface EntityAgeBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId?: ModId;
+    readonly operation: "age.set";
+    /** 请求写入的原生年龄。 */
+    readonly ageTicks: number;
+    readonly previous: EntityAgeSnapshot;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+  export interface EntityAgeAfterPayload extends Omit<EntityAgeBeforePayload, "entityInstanceId" | "previous"> {
+    readonly entityInstanceId?: string;
+    readonly previous?: EntityAgeSnapshot;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly current: EntityAgeSnapshot | null;
+    readonly reason?: string;
+    /** 正常游戏线程结算时提供，世界或宿主关闭直接取消时可省略。 */
+    readonly tick?: number;
+    readonly revision?: number;
+  }
+  export interface EntityAgeMutationResult extends Omit<EntityAgeBeforePayload, "sourceModId"> {
+    readonly accepted: true;
+    readonly gated: true;
+    readonly changed: boolean;
+    readonly writeInvoked: true;
+    readonly current: EntityAgeSnapshot;
+    readonly tick: number;
+    readonly revision: number;
   }
 
   /** 服务端 ItemEntity 的真实运行期状态副本。 */
@@ -5803,7 +5862,7 @@ declare module "@mcpe/bridge" {
     readonly isInCreativeMode?: boolean;
     /** Player 是否有个人重生点，仅 Player 快照提供。 */
     readonly hasRespawnPosition?: boolean;
-    /** Player 提供。false 表示背包历史物品尚未解析，原始 Inventory 保留且背包读写与转移暂停。 */
+    /** Player 和实际带原生 Container 的实体（如 Horse）提供。false 表示历史库存尚未解析，原始资料保留且库存读写与转移暂停。 */
     readonly inventoryAvailable?: boolean;
     /** ItemEntity 提供。false 表示历史独立 Item 尚未解析，详细状态可从 getItemState 读取。 */
     readonly itemAvailable?: boolean;
@@ -7261,6 +7320,19 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
     /** @param options 兼容调用选项，已入队的游戏线程读取由世界生命周期结算。 */
     getItemState(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityItemState>;
+    /** @side server。需要 world.read。读取 AgableMob 子类的真实 Age、ForcedAge、幼年状态与尺寸。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 动物或村民等 AgableMob 的十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前的原版或已创建自定义维度。 */
+    /** @param options 兼容选项，不取消已经入队的读取。 */
+    getAge(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityAgeSnapshot>;
+    /** @side server。需要 world.write。调用原生 setAge，更新幼年标志和碰撞尺寸，Age/ForcedAge 沿原生 NBT 保存。保留 setter 原有行为，成年职业 AI 回调仍由原来的成长路径触发。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 支持原生年龄的 AgableMob 子类标识。Zombie/Player 等不属于该基类。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param ageTicks -2147483648..2147483647 的整数，负数为幼年，正数为繁殖冷却。自然倒计时按实体实际执行次数重验。 */
+    /** @param options 经过 entity.age.set.before/after，20 游戏 tick 超时拒绝。显式同值改写、原实体/区块、ForcedAge 或基础尺寸变化拒绝旧批准，signal/timeoutMs 不取消入队操作。 */
+    setAge(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, ageTicks: number, options?: RequestOptions): Promise<EntityAgeMutationResult>;
     /** 设置原生掉落物年龄，按实体实际递增累计重验旧态。达到寿命后由下一原生 tick 移除。 */
     /** @side server。需要 world.write，经过 entity.item.age.set.before/after，Age 使用 Int NBT 保存并兼容旧 Short。 */
     /** @param worldId 当前权威世界标识。 */
@@ -7847,7 +7919,7 @@ declare module "@mcpe/bridge" {
     /** @param worldId 世界标识。 */
     /** @param amount 治疗量整数，范围 1..1000000。 */
     /** @param playerId 玩家名或 EntityUniqueID，省略/null/空字符串使用本地玩家。 */
-    /** @param options 所有已加载模组可通过 player.health.heal.before 取消。 */
+    /** @param options before 可取消，提交时复核完整生命/吸收属性、装备、效果与伤害代数及原玩家和区块，允许实际效果和冷却自然倒计时。 */
     heal(worldId: WorldId, amount: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerDamageMutationResult>;
     /** 调用原版 Player::hurt(EntityDamageSource(cause), amount)。cause 仅指定伤害来源类别，不包含攻击者。 */
     /** @side server。仅服务端写入，目标需存活并保持同一连接。 */
@@ -7856,7 +7928,7 @@ declare module "@mcpe/bridge" {
     /** @param amount 伤害量整数，范围 1..1000000。 */
     /** @param cause 原版原因代码，默认 0 Generic；13 未定义，其余 0..19 可用。 */
     /** @param playerId 玩家名或 EntityUniqueID，省略/null/空字符串使用本地玩家。 */
-    /** @param options 所有已加载模组可通过 player.health.hurt.before 取消。 */
+    /** @param options before 可取消，复核完整伤害相关旧态、原玩家和区块，以及睡眠床和起身位置，允许实际效果和冷却自然倒计时。 */
     hurt(worldId: WorldId, amount: number, cause?: PlayerDamageCause, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerDamageMutationResult>;
     /** 设置玩家游戏类型。0 Survival、1 Creative、2 SurvivalViewer、3 CreativeViewer。 */
     /** @side both。服务端可指定玩家；客户端只允许当前本地玩家。服务端同步 SetPlayerGameTypePacket。 */
@@ -11135,6 +11207,15 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
     /** @param options 兼容调用选项，读取在游戏线程完成。 */
     getItemState(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityItemState>;
+    /** @side server。需要 world.read。读取此 AgableMob 的原生年龄、强制成长与实际尺寸。 */
+    /** @param dimensionId 当前维度。 */
+    /** @param options 兼容选项，不取消已经入队的读取。 */
+    getAge(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityAgeSnapshot>;
+    /** @side server。需要 world.write。调用原生 setAge 并保留其成长回调语义，通过 entity.age.set.before/after 复核实际自然倒计时和原实体旧态。 */
+    /** @param dimensionId 当前维度。 */
+    /** @param ageTicks 原生有符号 32 位年龄，负数为幼年，正数为繁殖冷却。 */
+    /** @param options before 可取消，20 游戏 tick 超时拒绝。 */
+    setAge(dimensionId: DimensionId, ageTicks: number, options?: RequestOptions): Promise<EntityAgeMutationResult>;
     /** 修改此掉落物的有符号原生年龄，实际结果由 entity.item.age.set.before/after 结算，使用 Int NBT 保存。 */
     /** @side server。需要 world.write。 */
     /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
@@ -11502,13 +11583,13 @@ declare module "@mcpe/bridge" {
     /** 调用原版 heal 治疗该玩家；原生无敌、冷却或满血规则可能令 health 不变。 */
     /** @side server。需要 world.write。 */
     /** @param amount 治疗量整数，范围 1..1000000。 */
-    /** @param options 可由所有已加载模组通过 player.health.heal.before 取消。 */
+    /** @param options before 可取消，复核完整原生生命相关旧态、原玩家和区块，允许实际效果与冷却自然倒计时。 */
     heal(amount: number, options?: RequestOptions): Promise<PlayerDamageMutationResult>;
     /** 调用原版 hurt(EntityDamageSource(cause), amount)。cause 不含攻击者引用。 */
     /** @side server。需要 world.write。 */
     /** @param amount 伤害量整数，范围 1..1000000。 */
     /** @param cause 原版原因代码，默认 0 Generic，13 未定义，其余 0..19 可用。 */
-    /** @param options 可由所有已加载模组通过 player.health.hurt.before 取消。 */
+    /** @param options before 可取消，复核完整伤害相关旧态、睡眠床与起身位置、原玩家和区块，允许实际效果与冷却自然倒计时。 */
     hurt(amount: number, cause?: PlayerDamageCause, options?: RequestOptions): Promise<PlayerDamageMutationResult>;
     /** 设置该玩家游戏类型。数值 0 Survival、1 Creative、2 SurvivalViewer、3 CreativeViewer。 */
     /** @side both。服务端通过 SetPlayerGameTypePacket 同步，客户端仅允许本地玩家。trial 模式玩家拒绝修改。 */

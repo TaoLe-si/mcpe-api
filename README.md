@@ -22,7 +22,9 @@ Android 上可用 `Java.library(库ID).type(类名)` 访问已声明的 `kind: "
 
 Player OOP 句柄由 `mcpe.runtime.currentPlayer()` 或 `mcpe.world(worldId).player(playerId?)` 创建，保存冻结的 worldId/playerId 值。句柄的读取 API 包括 `getInventory()`、`getHotbar()`、`getHurtStatus()`、`getGameType()`、`getChunkRadius()`、`getEnchantmentSeed()`、`isBouncing()`、`canUseCarriedItemWhileMoving()`、`getArmor()`、`getExperience()`、`getVitals()`、`getEffects()`、`getSleepStatus()`、`getProfile()`、`getRespawnPoint()`、`getItemUseStatus()` 和 `getAbilities()`。这些读取方法复用 `Game.player` 的游戏线程快照路由，返回值都是跨线程复制的数据对象。空 playerId 句柄表示本地玩家，服务端句柄可指定玩家，世界连接变化或模组卸载后仍由宿主重新校验并返回对应生命周期错误。具有稳定 ID 的句柄还可用 `linkHotbarSlot()` 调整服务端热栏到物理背包槽的链接。
 
-玩家实体快照的 `inventoryAvailable` 和原生容器方块实体快照的 `data.itemsAvailable` 标记当前历史物品是否已完整解析。缺失物品定义、重复或越界槽位等资料会保留原始 NBT，相关容器的读写、开箱、拾取和自动化暂缓，专用 API 返回 `CONTAINER_ITEMS_UNRESOLVED`。恢复兼容定义后重新载入可恢复原值。当前已接入玩家 Inventory、基础 Container/FillingContainer、箱子、熔炉、发射器/投掷器、漏斗、酿造台和炼药锅；掉落物及展示框的独立 Item 也保留原始 NBT，itemAvailable=false 时暂停相应行为，恢复兼容定义后重新载入可恢复；Mob 护甲和 Horse 专有字段仍按独立入口处理。主动销毁容器所属方块、实体或世界仍会移除其存储。
+玩家与带原生 Container 的实体快照（如 Horse）的 `inventoryAvailable`，以及原生容器方块实体快照的 `data.itemsAvailable`，标记当前历史物品是否已完整解析。缺失物品定义、重复或越界槽位等资料会保留原始 NBT，相关容器的读写、开箱、拾取和自动化暂缓，专用 API 返回 `CONTAINER_ITEMS_UNRESOLVED`。恢复兼容定义后重新载入可恢复原值。当前已接入玩家 Inventory、基础 Container/FillingContainer、箱子、熔炉、发射器/投掷器、漏斗、酿造台和炼药锅。掉落物及展示框的独立 Item 也保留原始 NBT，itemAvailable=false 时暂停相应行为，恢复兼容定义后重新载入可恢复。Mob 的独立护甲列表仍需另行接入恢复。主动销毁容器所属方块、实体或世界仍会移除其存储。
+
+Horse 载入以通用 `Items` 为权威，旧 `ChestItems`、`SaddleItem`、`ArmorItem` 仅在缺少通用库存时整体转换，覆盖箱包首槽与原生四种马铠。无法解释的旧字段以完整原始 Tag 保存在独立 `HorseItemRecovery`。如果已有通用库存，旧资料保持非活动，之后恢复物品定义也不会将它重新写入当前库存。仅有旧格式且转换失败时整份库存标记 pending，暂停开箱、装备及箱包掉落、箱包安装和库存重建，`inventoryAvailable=false` 可发现该状态。兼容定义恢复后重新载入会完整重试，空 `Items` 占位不会将待恢复来源清空。安装中途异常、未知字段与恢复档格式均保留原值，恢复档额外元数据继续保存。
 
 ## 事件与异步安全
 
@@ -127,6 +129,8 @@ events.after("entity.interact.after", event => {
 `Runtime.checkCapability()` 与 `Runtime.capabilities()` 按声明、运行端和 trusted loader 状态报告能力。文件、网络和进程能力当前通过 Java 桥使用，缺少 `java.call` 时返回 `denied`，单项 `declared` 与平台 `supported` 仍保留。`java.reflection` 的描述查询及 Native 调用具有独立入口。Node 内置模块白名单包含基础工具模块，声明高风险能力不会增加 fs、net、http 或 child_process 模块入口。Java 对象句柄按创建它的模组隔离，失效时返回 `JAVA_HANDLE_INVALID`，跨模组传回使用返回 `JAVA_HANDLE_NOT_OWNED`。UI Runnable 显式携带本次能力副本，工作线程的后续请求创建独立上下文。
 
 `Java.release(object)` 主动回收当前模组的桥引用并返回 `{ released: boolean }`，重复释放为 `false`。普通对象仍可能被 Java 代码或其他句柄持有，文件和连接先按类型调用 `close()`。传入 `JavaCallbackRef` 或同一回调代理的返回句柄时，会同时关闭 Node 回调和 Java 待完成 Future。仅需要 `java.call`，当前模组不能回收其他模组的活动句柄。
+
+`Game.entity.getAge/setAge` 和 `Entity.getAge/setAge` 面向原生 `AgableMob` 子类，包含猪、牛、羊、鸡和村民等。`ageTicks` 为有符号 32 位年龄，负数为幼年，正数为繁殖冷却。读取需要 `world.read`，写入需要 `world.write` 并经过 `entity.age.set.before/after`。写入保留原生 setter 的成长回调语义，更新幼年同步标志和实际尺寸，Age 与 ForcedAge 沿原生 NBT 保存。门禁允许实际自然倒计时，显式同值改写及原实体、区块或相关旧态变化会拒绝旧批准。客户端没有完整年龄同步，接口限服务端。
 
 `Android.permissions.request()` 检查每项系统权限是否已在 `mod.json` 声明，再在 Android 主线程读取 APK 清单和授权状态。已授权项返回 `granted`，APK 未声明的项返回 `not-declared`。尚未授予的运行时权限交由 Android 系统处理。Activity 销毁、世界上下文变化或引擎关闭会拒绝仍在等待的请求。
 
