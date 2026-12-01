@@ -165,7 +165,7 @@ declare module "@mcpe/bridge" {
    * 默认资源限制为 JSON UTF-8 65536 字节、嵌套深度 16、节点数 4096、每个数组/list 元素数 4096、字符串或键名 32766 UTF-8 字节、编码后 NBT 32767 字节。
    */
 
-  /** Java 桥允许的值。Java 对象使用宿主管理的句柄表示。 */
+  /** Java 桥允许的输入值，提交时复制。JavaClass 转成对应 loader 的 Class；JS 数组按 Java 参数的数组元素类型递归转换，Object 参数中的数组为 Object[]，显式 JSONArray 参数保留 JSON 形状。Uint8Array 转 byte[] 并保留 0..255 位模式，普通 byte[] 数组使用 -128..127。整数参数要求有限整数且在目标范围内，char 接受一个 UTF-16 单元或 0..65535 整数。Java 返回数组仍以 JavaObject 句柄表示。 */
   export type JavaValue =
     | null
     | undefined
@@ -2690,6 +2690,8 @@ declare module "@mcpe/bridge" {
     readonly dimensionId: DimensionId;
     readonly entityType: number;
     readonly equipment: {
+      /** 当前激活护甲是否来自已完整解析的独立 Armor 存档。完整装备读取在 false 时拒绝。 */
+      readonly armorAvailable: boolean;
       readonly slots: EntityEquipmentSlotsSnapshot;
       readonly slotIndices: {
         readonly hand: 0;
@@ -5917,6 +5919,8 @@ declare module "@mcpe/bridge" {
     readonly hasRespawnPosition?: boolean;
     /** Player 和实际带原生 Container 的实体（如 Horse）提供。false 表示历史库存尚未解析，原始资料保留且库存读写与转移暂停。 */
     readonly inventoryAvailable?: boolean;
+    /** Mob/Player 提供。false 表示独立 Armor 原始资料尚未解析，护甲读写、耐久和掉落暂停。 */
+    readonly armorAvailable?: boolean;
     /** ItemEntity 提供。false 表示历史独立 Item 尚未解析，详细状态可从 getItemState 读取。 */
     readonly itemAvailable?: boolean;
     /** 实体当前是否存活。 */
@@ -7202,7 +7206,7 @@ declare module "@mcpe/bridge" {
     /** @param worldId 目标世界标识。 */
     /** @param entityId Mob 的十进制 EntityUniqueID。 */
     /** @param dimensionId Mob 当前维度。 */
-    /** @throws INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE。 */
+    /** @throws INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、ARMOR_DATA_UNRESOLVED。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getEquipment(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEquipmentSnapshot>;
     /** 设置 HumanoidMonster 的手持或护甲槽；null 清空槽位。仅 HumanoidMonster 支持写入。 */
@@ -7212,7 +7216,7 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 实体当前维度。 */
     /** @param slot hand、helmet、chestplate、leggings 或 boots。 */
     /** @param item 命名空间物品描述或 null 清槽；护甲物品必须匹配装备槽且数量不超过原生最大堆叠数。 */
-    /** @throws PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_EQUIPMENT_UNSUPPORTED、ENTITY_EQUIPMENT_STATE_INVALID、ITEM_NOT_VALID_FOR_ARMOR_SLOT、ITEM_COUNT_OUT_OF_RANGE、ENTITY_STATE_CHANGED 及标准实体、物品、side/gate 错误。 */
+    /** @throws ARMOR_DATA_UNRESOLVED、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_EQUIPMENT_UNSUPPORTED、ENTITY_EQUIPMENT_STATE_INVALID、ITEM_NOT_VALID_FOR_ARMOR_SLOT、ITEM_COUNT_OUT_OF_RANGE、ENTITY_STATE_CHANGED 及标准实体、物品、side/gate 错误。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     setEquipmentSlot(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, slot: EntityEquipmentSlot, item: ItemDescriptor | null, options?: RequestOptions): Promise<EntityEquipmentMutationResult>;
     /** 设置非玩家实体的原生空气储量/Entity NBT Air short。允许负值。 */
@@ -7224,12 +7228,13 @@ declare module "@mcpe/bridge" {
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     setAirSupply(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, airSupply: number, options?: RequestOptions): Promise<EntityAirSupplyMutationResult>;
     /** 调用支持 SitGoal 的 TamableAnimal 原生坐姿 setter。 */
-    /** @side server。需要 world.write，触发 entity.sitting.set.before/after，20 游戏 tick 超时拒绝。 */
+    /** @side server。需要 world.write，触发 entity.sitting.set.before/after，20 游戏 tick 超时拒绝。提交前复核原实体和可写区块、SitGoal 身份/所属动物、旧坐下标志和原生坐下意图，AI 意图变化使旧请求失效，同一区块内正常移动允许继续。 */
     /** @param worldId 当前连接世界标识。 */
     /** @param entityId 驯服动物的十进制唯一 ID。 */
     /** @param dimensionId 动物当前所在的内建或自定义维度。 */
     /** @param sitting 是否坐下，必须是布尔值。 */
     /** @param options 调用选项，不取消已入队写入。 */
+    /** @throws UNSUPPORTED_SIT_GOAL、CHUNK_NOT_LOADED、ENTITY_STATE_CHANGED 及通用实体/权限/side/gate/生命周期错误。 */
     setSitting(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, sitting: boolean, options?: RequestOptions): Promise<EntitySittingMutationResult>;
     /** 调用 Mob::heal(amount) 治疗非玩家 Mob，保留原生 health delegate 与范围裁剪，不直接设置生命值或复活。满血或 delegate 拒绝时也可成功且 healed=0。 */
     /** @side server。需要 world.write；entity.health.heal.before/after 广播所有模组，任一取消或 20 个游戏 tick 超时即拒绝。恢复时复核原实体和可写区块、完整生命属性及默认值/modifier/delegate、属性附加代数和伤害变更代数。 */
@@ -7288,12 +7293,13 @@ declare module "@mcpe/bridge" {
     /** @throws ENTITY_NOT_LEASHABLE、LEASH_FENCE_REQUIRED、ENTITY_LEASH_FENCE_STATE_CHANGED、LEASH_KNOT_CREATE_FAILED及标准实体/区块/关系/side/gate错误。原生距离行为继续运行，过远时后续tick可自动断绳。 */
     bindLeashToFence(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<EntityLeashFenceMutationResult>;
     /** 设置同维度在线 Player 为 TamableAnimal 主人，允许替换主人但不能传 null 清除。原生 species override 副作用继续运行，不触发 TameSuccess telemetry 或粒子。 */
-    /** @side server。需要 world.write；entity.owner.set.before/after gate 复核主体、旧主人及新主人身份、类型和维度。 */
+    /** @side server。需要 world.write；entity.owner.set.before/after gate 复核主体、旧主人/新主人、主人写入代数和原可写区块。Wolf 另核对完整生命/攻击属性、默认值/modifier/delegate/附加代数及伤害代数和目标 goal，Ocelot 核对被移除 goal 的身份/成员顺序/优先级，允许 AI running/pending 自然推进。 */
     /** @param worldId 已连接世界标识。 */
     /** @param entityId TamableAnimal 的十进制 EntityUniqueID。 */
     /** @param dimensionId 实体当前维度。 */
     /** @param ownerPlayerId 同维度在线 Player 的十进制 EntityUniqueID。 */
     /** @param options 兼容调用选项，动作仍由 before gate 和生命周期结算。 */
+    /** @throws CHUNK_NOT_LOADED、ENTITY_OWNER_STATE_INVALID、ENTITY_STATE_CHANGED 及通用实体/owner/权限/side/gate/生命周期错误。 */
     setOwner(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, ownerPlayerId: PlayerId, options?: RequestOptions): Promise<EntityOwnerMutationResult>;
     /** @side both。客户端读取仅限当前连接世界的本地副本。 */
     /** 读取实体快照。当前宿主已接入，需要 world.read。 */
@@ -7651,6 +7657,7 @@ declare module "@mcpe/bridge" {
     /** @throws PLAYER_HOTBAR_SLOT_OUT_OF_RANGE、INVENTORY_SLOT_OUT_OF_RANGE、PLAYER_USING_ITEM、INVENTORY_HOTBAR_MAPPING_INVALID、INVENTORY_HOTBAR_MAPPING_SHARED、ITEM_SNAPSHOT_UNAVAILABLE、EVENT_GATE_STATE_CHANGED 及通用权限/side/玩家/gate 错误。 */
     linkHotbarSlot(worldId: WorldId, slot: number, inventorySlot: number | null, playerId: PlayerId, options: PlayerHotbarLinkOptions): Promise<PlayerHotbarLinkMutationResult>;
     /** 读取玩家四个护甲槽的数值快照。数组固定为 Head、Torso、Legs、Feet 顺序，空槽为 null。 */
+    /** @throws ARMOR_DATA_UNRESOLVED 表示独立 Armor 存档尚未完整解析，原始资料继续保存；可从玩家一般快照的 armorAvailable 发现该状态。 */
     /** @side both。客户端只读当前连接 Level 的本地玩家状态。 */
     /** @permission 需要 world.read。 */
     /** @param worldId 目标世界标识。 */
@@ -8153,7 +8160,7 @@ declare module "@mcpe/bridge" {
     /** 替换玩家头盔、胸甲、护腿或靴子槽位。只能放入与目标槽位匹配的可穿戴物品。 */
     /** @side both。客户端只能修改本地玩家；服务端可以指定玩家。 */
     /** @permission 需要 world.write。player.armor.slot.set.before 可取消，完成后派发 after。 */
-    /** @throws ARMOR_SLOT_OUT_OF_RANGE、ITEM_NOT_VALID_FOR_ARMOR_SLOT、INVALID_ITEM_ID、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE、NBT_*。 */
+    /** @throws ARMOR_DATA_UNRESOLVED、ARMOR_SLOT_OUT_OF_RANGE、ITEM_NOT_VALID_FOR_ARMOR_SLOT、INVALID_ITEM_ID、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE、NBT_*。 */
     /** @param worldId 目标世界标识。 */
     /** @param slot 护甲槽位，0 为头部、1 为躯干、2 为腿部、3 为脚部。 */
     /** @param item 命名空间物品描述；传 null 清空槽位。物品必须是符合 slot 的护甲。原版物品使用 minecraft:<物品名>。 */
@@ -10139,7 +10146,7 @@ declare module "@mcpe/bridge" {
     /** @permission 需要 java.call。 */
     /** @param target Java 对象或类句柄。 */
     /** @param methodName 方法名称。 */
-    /** @param args 传给 Java 方法的参数。 */
+    /** @param args 复制后传给 Java 方法的值，支持类描述符、递归数组和 Uint8Array。数组元素须匹配实际 Java 参数类型，整数目标不截断小数或溢出。 */
     /** @param options 线程与调用选项。当前 Java bridge 不读取 signal 或 timeoutMs。 */
     call<T = JavaValue>(
       target: JavaObject | JavaClass,
@@ -10150,7 +10157,7 @@ declare module "@mcpe/bridge" {
     /** 构造公开 Java 对象。需要 java.call，文件流、Socket 等构造器另需对应高风险能力。动态 ClassLoader/字节码定义须使用清单声明的可信 Dex 路径。 */
     /** @permission 需要 java.call。 */
     /** @param type Java 类句柄。 */
-    /** @param args 构造函数参数。 */
+    /** @param args 按实际构造器类型转换的参数，支持类描述符、递归数组和 Uint8Array；所有元素转换成功后才调用构造器。 */
     /** @param options 线程与调用选项。当前 Java bridge 不读取 signal 或 timeoutMs。 */
     construct<T extends JavaObject = JavaObject>(
       type: JavaClass<T>,
@@ -10193,7 +10200,7 @@ declare module "@mcpe/bridge" {
     /** @permission 需要 java.call。 */
     /** @param target Activity 或其他 UI Java 对象。 */
     /** @param methodName 方法名称。 */
-    /** @param args 方法参数。 */
+    /** @param args 方法参数，类描述符、数组和 Uint8Array 共享普通 Java 调用的值复制与类型转换。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     call<T = JavaValue>(
       target: JavaObject,
@@ -11154,11 +11161,13 @@ declare module "@mcpe/bridge" {
     /** 实体稳定标识。 */
     readonly id: EntityId;
     /** 读取 Mob 装备槽的值副本。Player 与非 Mob 不支持该读取。 */
+    /** @throws ARMOR_DATA_UNRESOLVED 表示独立 Armor 尚未解析，完整装备快照无法读取；Entity.get 可发现 armorAvailable=false。 */
     /** @side server。需要 world.read。 */
     /** @param dimensionId Mob 当前维度。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getEquipment(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEquipmentSnapshot>;
     /** 替换 HumanoidMonster 的指定装备槽；null 清空，护甲须匹配槽位。 */
+    /** @throws ARMOR_DATA_UNRESOLVED 表示目标护甲原始资料尚未解析，完整装备写入暂停。 */
     /** @side server。需要 world.write；通过 entity.equipment.slot.set.before/after gate。 */
     /** @param dimensionId 实体当前维度。 */
     /** @param slot hand、helmet、chestplate、leggings 或 boots。 */
@@ -11172,7 +11181,7 @@ declare module "@mcpe/bridge" {
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     setAirSupply(dimensionId: DimensionId, airSupply: number, options?: RequestOptions): Promise<EntityAirSupplyMutationResult>;
     /** 调用支持 SitGoal 的 TamableAnimal 原生坐姿 setter，缺少 SitGoal 返回 UNSUPPORTED_SIT_GOAL。 */
-    /** @side server。需要 world.write，触发 entity.sitting.set.before/after。 */
+    /** @side server。需要 world.write，触发 entity.sitting.set.before/after。原实体/可写区块、SitGoal 身份/所属动物、坐下标志或原生坐下意图变化会拒绝旧请求，同一区块内正常移动允许继续。 */
     /** @param dimensionId 动物当前所在的内建或自定义维度。 */
     /** @param sitting 是否坐下，必须是布尔值。 */
     /** @param options 调用选项，不取消已入队写入。 */
@@ -11211,7 +11220,7 @@ declare module "@mcpe/bridge" {
     /** @param options 可选 dropItem 布尔值；普通 signal/timeoutMs 不会中断已入队请求。 */
     setLeashHolder(dimensionId: DimensionId, holderEntityId: EntityId | null, options?: RequestOptions & { readonly dropItem?: boolean }): Promise<EntityLeashHolderMutationResult>;
     /** 设置同维度在线 Player 为主人，不能传 null；保留原生 TamableAnimal::setOwner 的物种覆写副作用。 */
-    /** @side server。需要 world.write；不会触发驯服成功遥测或粒子。 */
+    /** @side server。需要 world.write。门禁复核原实体、可写区块和主人写入代数，以及 Wolf 完整生命/攻击属性和 Wolf/Ocelot 受影响 goal。同一主人重复写入或改值后还原也会使旧请求失效，AI running/pending 自然推进允许继续。 */
     /** @param dimensionId 实体当前维度。 */
     /** @param ownerPlayerId 同维度在线 Player 的十进制 EntityUniqueID。 */
     /** @param options 兼容请求选项，signal 与 timeoutMs 不取消已排队动作。 */
@@ -11446,6 +11455,7 @@ declare module "@mcpe/bridge" {
     /** @throws PLAYER_NOT_FOUND、PLAYER_TARGET_NOT_LOCAL、PLAYER_INVENTORY_UNAVAILABLE、HOST_STATE_INCONSISTENT，含义与 Game.player.getHotbar 相同。 */
     getHotbar(options?: RequestOptions): Promise<PlayerHotbarSnapshot>;
     /** 读取该玩家四个护甲槽的快照，顺序为头部、躯干、腿部、脚部。 */
+    /** @throws ARMOR_DATA_UNRESOLVED 表示独立 Armor 尚未解析，原始资料继续保存；Player.get 可发现 armorAvailable=false。 */
     /** @side both。客户端读取当前连接 Level 的本地玩家副本，服务端读取目标 Level 状态。 */
     /** @permission 需要 world.read。 */
     /** @param options 调用选项。 */
@@ -11797,7 +11807,7 @@ declare module "@mcpe/bridge" {
     /** @param slot 护甲槽位，0 为头部、1 为躯干、2 为腿部、3 为脚部。 */
     /** @param item 命名空间物品描述；传 null 清空。原版物品使用 minecraft:<物品名>。 */
     /** @param options before gate 最多等待 20 个游戏 tick；普通 signal/timeoutMs 不取消已入队请求。 */
-    /** @throws ARMOR_SLOT_OUT_OF_RANGE、ITEM_NOT_VALID_FOR_ARMOR_SLOT、INVALID_ITEM_ID、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE、NBT_*。 */
+    /** @throws ARMOR_DATA_UNRESOLVED、ARMOR_SLOT_OUT_OF_RANGE、ITEM_NOT_VALID_FOR_ARMOR_SLOT、INVALID_ITEM_ID、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE、NBT_*。 */
     /** 服务端支持托管本地玩家，更新目标界面和观察者护甲数据。 */
     setArmorSlot(slot: number, item: ItemDescriptor | null, options?: RequestOptions): Promise<PlayerArmorSlotMutationResult>;
     /** 从该玩家槽位丢弃物品，成功后才生成掉落实体并减少堆叠。 */

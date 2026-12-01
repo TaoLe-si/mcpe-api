@@ -772,8 +772,8 @@ const apiEntries = [
     returns: "Promise<EntityEquipmentSnapshot>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.read。玩家目标返回 PLAYER_ENTITY_NOT_SUPPORTED，非 Mob、目标不可用、维度不符或装备快照失效按对应 ENTITY_* 错误拒绝。",
-    example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const entity = world.entity(subject.id);\n  const state = await entity.getEquipment(subject.dimensionId);\n  console.log(state.equipment.slots, state.equipment.slotIndices);\n}",
+    errors: "需要 world.read。玩家目标返回 PLAYER_ENTITY_NOT_SUPPORTED，非 Mob、目标不可用、维度不符或装备快照失效按对应 ENTITY_* 错误拒绝。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
+    example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject && subject.armorAvailable !== false) {\n  const entity = world.entity(subject.id);\n  const state = await entity.getEquipment(subject.dimensionId);\n  console.log(state.equipment.slots, state.equipment.slotIndices);\n}",
   },
   {
     id: "mcpe.Entity.setEquipmentSlot",
@@ -784,8 +784,8 @@ const apiEntries = [
     returns: "Promise<EntityEquipmentMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。非 HumanoidMonster 返回 ENTITY_EQUIPMENT_UNSUPPORTED，槽位或物品不匹配返回对应装备错误，等待期间状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
-    example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setEquipmentSlot(subject.dimensionId, \"helmet\", {\n    id: \"minecraft:iron_helmet\", count: 1\n  });\n  console.log(result.current.equipment.armor.helmet?.id);\n}",
+    errors: "需要 world.write。非 HumanoidMonster 返回 ENTITY_EQUIPMENT_UNSUPPORTED，槽位或物品不匹配返回对应装备错误，等待期间状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
+    example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject && subject.armorAvailable !== false) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setEquipmentSlot(subject.dimensionId, \"helmet\", {\n    id: \"minecraft:iron_helmet\", count: 1\n  });\n  console.log(result.current.equipment.armor.helmet?.id);\n}",
   },
   {
     id: "mcpe.Entity.setAirSupply",
@@ -804,11 +804,11 @@ const apiEntries = [
     category: "oop",
     side: "server",
     signature: "entity.setSitting(dimensionId: DimensionId, sitting: boolean, options?: RequestOptions): Promise<EntitySittingMutationResult>",
-    description: "调用可驯服动物原生 setSitting，更新 SitGoal 请求和实体标志。请求经 entity.sitting.set.before/after 提交并返回实际坐下状态。",
+    description: "调用可驯服动物原生 setSitting，更新 SitGoal 坐下意图和实体标志。before 后复核原实体、可写区块、SitGoal 身份/所属动物、旧标志和旧意图，原生 AI 单独改变意图也会拒绝旧请求。同一区块内正常移动允许继续，成功返回实际坐下状态。",
     returns: "Promise<EntitySittingMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。主体须为具有 SitGoal 的 TamableAnimal，否则返回 UNSUPPORTED_SIT_GOAL。实例或旧状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
+    errors: "需要 world.write。主体须为具有有效 SitGoal 的 TamableAnimal，否则返回 UNSUPPORTED_SIT_GOAL。原区块不可写或未处理返回 CHUNK_NOT_LOADED。实例、区块、SitGoal 或旧坐下标志/意图变化返回 ENTITY_STATE_CHANGED。before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:wolf\", limit: 1 });\nif (subject) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setSitting(subject.dimensionId, true);\n  console.log(result.current.sitting);\n}",
   },
   {
@@ -864,11 +864,11 @@ const apiEntries = [
     category: "oop",
     side: "server",
     signature: "entity.setOwner(dimensionId: DimensionId, ownerPlayerId: PlayerId, options?: RequestOptions): Promise<EntityOwnerMutationResult>",
-    description: "调用 TamableAnimal 的多态 setOwner，将同维度在线 Player 设为主人并保留物种副作用。允许换主人。entity.owner.set.before/after 重新核对主体、旧主人和请求主人的实例、类型、维度与驯服状态。",
+    description: "调用 TamableAnimal 的多态 setOwner，将同维度在线 Player 设为主人并保留物种副作用，允许换主人。门禁核对主体、旧主人/新主人、主人写入代数和原可写区块。Wolf 另保存完整生命/攻击属性及默认值、modifier、delegate、附加和伤害代数，以及被移除目标 goal。Ocelot 核对其被移除 goal 身份、成员顺序和优先级，允许 AI running/pending 自然推进。",
     returns: "Promise<EntityOwnerMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。ownerPlayerId 必须非空，主体须为 TamableAnimal，错误按 ENTITY_NOT_TAMABLE 或 OWNER_* 返回。等待期间实例或状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
+    errors: "需要 world.write。ownerPlayerId 必须非空，主体须为 TamableAnimal，错误按 ENTITY_NOT_TAMABLE 或 OWNER_* 返回。原区块不可写或未处理返回 CHUNK_NOT_LOADED，Wolf 属性无效返回 ENTITY_OWNER_STATE_INVALID。实例或相关原生旧态变化返回 ENTITY_STATE_CHANGED，同一主人重复写入和改值后还原也会使旧请求失效。before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [animal] = await world.queryEntities({ type: \"minecraft:wolf\", limit: 1 });\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst owner = players.find(player => player.dimensionId === animal?.dimensionId);\nif (animal && owner) {\n  const result = await world.entity(animal.id).setOwner(animal.dimensionId, owner.id);\n  console.log(result.current.ownerEntityId, result.current.isTame);\n}",
   },
   {
@@ -1380,8 +1380,8 @@ const apiEntries = [
     returns: "Promise<PlayerArmorSlotMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
-    errors: "需要 world.write。槽位越界返回 ARMOR_SLOT_OUT_OF_RANGE，不能穿戴或不匹配槽位返回 ITEM_NOT_VALID_FOR_ARMOR_SLOT。非法命名空间返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。堆叠数或辅助值非法返回 ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE。typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家，服务端同步器不可用返回 PLAYER_INVENTORY_SYNC_UNAVAILABLE。player.armor.slot.set.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
-    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  const result = await player.setArmorSlot(0, { id: \"minecraft:diamond_helmet\", count: 1 });\n  console.log(result.current);\n}",
+    errors: "需要 world.write。槽位越界返回 ARMOR_SLOT_OUT_OF_RANGE，不能穿戴或不匹配槽位返回 ITEM_NOT_VALID_FOR_ARMOR_SLOT。非法命名空间返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。堆叠数或辅助值非法返回 ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE。typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家，服务端同步器不可用返回 PLAYER_INVENTORY_SYNC_UNAVAILABLE。player.armor.slot.set.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject && subject.armorAvailable !== false) {\n  const player = world.player(subject.id);\n  const result = await player.setArmorSlot(0, { id: \"minecraft:diamond_helmet\", count: 1 });\n  console.log(result.current);\n}",
   },
   {
     id: "mcpe.Player.linkHotbarSlot",
@@ -1800,8 +1800,8 @@ const apiEntries = [
     returns: "Promise<PlayerArmorSnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
-    errors: "需要 world.read。未找到玩家或护甲数据时返回 PLAYER_NOT_FOUND。客户端只读当前连接 Level 的本地数据，不能表示远程服务端状态。",
-    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  console.log(await player.getArmor());\n}",
+    errors: "需要 world.read。未找到玩家或护甲数据时返回 PLAYER_NOT_FOUND。客户端只读当前连接 Level 的本地数据，不能表示远程服务端状态。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject && subject.armorAvailable !== false) {\n  const player = world.player(subject.id);\n  console.log(await player.getArmor());\n}",
   },
   {
     id: "mcpe.Player.getExperience",
@@ -3927,9 +3927,9 @@ const apiEntries = [
     thread: "游戏队列 -> Node",
     async: "异步 · both",
     errors:
-      "需要 world.read。未找到玩家或护甲数据时返回 PLAYER_NOT_FOUND。客户端只读当前连接 Level 的本地数据，不能表示远程服务端状态。",
+      "需要 world.read。未找到玩家或护甲数据时返回 PLAYER_NOT_FOUND。客户端只读当前连接 Level 的本地数据，不能表示远程服务端状态。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
     example:
-      'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst world = await Game.world.snapshot(connection.worldId);\nconst playerId = world.playerIds[0];\nif (playerId) {\n  const armor = await Game.player.getArmor(connection.worldId, playerId);\n  const [head, torso, legs, feet] = armor.slots;\n  console.log(armor.slotCount, head, torso, legs, feet);\n}',
+      "const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst world = await Game.world.snapshot(connection.worldId);\nconst playerId = world.playerIds[0];\nconst player = playerId ? await Game.player.get(connection.worldId, playerId) : null;\nif (player && player.armorAvailable !== false) {\n  const armor = await Game.player.getArmor(connection.worldId, playerId);\n  const [head, torso, legs, feet] = armor.slots;\n  console.log(armor.slotCount, head, torso, legs, feet);\n}",
   },
   {
     id: "Game.player.getExperience",
@@ -4832,9 +4832,9 @@ const apiEntries = [
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.write。槽位越界返回 ARMOR_SLOT_OUT_OF_RANGE，不能穿戴或不匹配槽位返回 ITEM_NOT_VALID_FOR_ARMOR_SLOT。非法命名空间返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。堆叠数或辅助值非法返回 ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE；typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家，服务端同步器不可用返回 PLAYER_INVENTORY_SYNC_UNAVAILABLE。player.armor.slot.set.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。",
+      "需要 world.write。槽位越界返回 ARMOR_SLOT_OUT_OF_RANGE，不能穿戴或不匹配槽位返回 ITEM_NOT_VALID_FOR_ARMOR_SLOT。非法命名空间返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。堆叠数或辅助值非法返回 ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE；typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家，服务端同步器不可用返回 PLAYER_INVENTORY_SYNC_UNAVAILABLE。player.armor.slot.set.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
     example:
-      'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst player = await mcpe.runtime.currentPlayer();\nif (!player) throw new Error("PLAYER_NOT_FOUND");\nconst result = await Game.player.setArmorSlot(connection.worldId, 0, {\n  id: "minecraft:diamond_helmet",\n  count: 1\n}, player.id);\nconsole.log(result.slot, result.current?.item?.id);',
+      "const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst player = await mcpe.runtime.currentPlayer();\nif (!player) throw new Error(\"PLAYER_NOT_FOUND\");\nconst snapshot = await player.get();\nif (snapshot?.armorAvailable === false) throw new Error(\"ARMOR_DATA_UNRESOLVED\");\nconst result = await Game.player.setArmorSlot(connection.worldId, 0, {\n  id: \"minecraft:diamond_helmet\",\n  count: 1\n}, player.id);\nconsole.log(result.slot, result.current?.item?.id);",
   },
   {
     id: "Game.entity.get",
@@ -4974,12 +4974,12 @@ const apiEntries = [
     signature:
       "Game.entity.setSitting(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, sitting: boolean, options?: RequestOptions): Promise<EntitySittingMutationResult>",
     description:
-      "调用 TamableAnimal::setSitting 与原生 SitGoal wantToSit/entityData 标志，设置可驯服动物坐下状态。主体必须有 SitGoal，非支持物种返回 UNSUPPORTED_SIT_GOAL。",
+      "调用 TamableAnimal::setSitting，同时更新原生 SitGoal 坐下意图和 entityData 坐下标志。提交前复核原实体和可写区块、SitGoal 身份与所属动物、旧坐下标志和旧意图。Wolf 受伤或 Ocelot AI 只改变意图时也使旧请求失效，同一区块内正常移动允许继续。主体必须有有效 SitGoal。",
     returns: "Promise<EntitySittingMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、UNSUPPORTED_SIT_GOAL、ENTITY_NOT_AVAILABLE 或 ENTITY_DIMENSION_MISMATCH。状态变化、取消、超时、代数失效和队列拒绝返回 ENTITY_STATE_CHANGED、EVENT_GATE_* 或 GAME_COMMAND_REJECTED。",
+      "需要 world.write。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、UNSUPPORTED_SIT_GOAL、ENTITY_NOT_AVAILABLE 或 ENTITY_DIMENSION_MISMATCH。原区块不可写或未处理返回 CHUNK_NOT_LOADED。状态变化、取消、超时、代数失效和队列拒绝返回 ENTITY_STATE_CHANGED、EVENT_GATE_* 或 GAME_COMMAND_REJECTED。客户端在 before 派发前返回 SERVER_ONLY_API。",
     example:
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [wolf] = await Game.entity.query(connection.worldId, { type: "minecraft:wolf", limit: 1 });\nif (wolf) {\n  const result = await Game.entity.setSitting(connection.worldId, wolf.id, wolf.dimensionId, true);\n  console.log(result.current.sitting);\n  await mcpe.world(connection.worldId).entity(wolf.id).setSitting(wolf.dimensionId, false);\n}',
   },
@@ -4990,12 +4990,12 @@ const apiEntries = [
     signature:
       "Game.entity.setOwner(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, ownerPlayerId: PlayerId, options?: RequestOptions): Promise<EntityOwnerMutationResult>",
     description:
-      "把同维度在线 Player 设为 TamableAnimal 主人，允许更换主人，不接受 null 清除。调用原生多态 TamableAnimal::setOwner，因此物种覆写的副作用继续运行；宿主不额外触发 TameSuccess telemetry 或粒子，也不主动设 persistenceRequired。entity.owner.set.before/after gate 会核对主体、旧主人和新主人的身份、实例代次、类型、维度及状态。相同 ID 和地址被新实例复用时拒绝提交。",
+      "把同维度在线 Player 设为 TamableAnimal 主人，允许更换主人，调用原生多态 setter。Wolf 会重新配置生命/攻击属性并移除羊/兔目标 goal，Ocelot 会移除避让玩家和鸡目标 goal。before 后复核原实体、主人关系与写入代数、原可写区块，Wolf 完整属性/默认值/modifier/delegate/附加和伤害代数，以及受影响 goal 身份、成员顺序和优先级。AI running/pending 自然推进允许继续，同一主人重复写入或改值后还原会使旧请求失效。",
     returns: "Promise<EntityOwnerMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_NOT_TAMABLE、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE。owner 错误返回 OWNER_NOT_FOUND、OWNER_NOT_PLAYER、OWNER_DIMENSION_MISMATCH 或 OWNER_NOT_AVAILABLE。Gate 状态改变、取消、超时、失效或队列拒绝返回 ENTITY_STATE_CHANGED、EVENT_GATE_* 或 GAME_COMMAND_REJECTED。",
+      "需要 world.write。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_NOT_TAMABLE、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE。owner 错误返回 OWNER_NOT_FOUND、OWNER_NOT_PLAYER、OWNER_DIMENSION_MISMATCH 或 OWNER_NOT_AVAILABLE。原区块不可写或未处理返回 CHUNK_NOT_LOADED，Wolf 属性无效返回 ENTITY_OWNER_STATE_INVALID。Gate 状态改变、取消、超时、失效或队列拒绝返回 ENTITY_STATE_CHANGED、EVENT_GATE_* 或 GAME_COMMAND_REJECTED。",
     example:
       "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [animal] = await Game.entity.query(connection.worldId, { type: \"minecraft:wolf\", limit: 1 });\nconst world = await Game.world.snapshot(connection.worldId);\nconst playerId = world.playerIds[0];\nconst owner = playerId ? await Game.player.get(connection.worldId, playerId) : null;\nif (animal && owner) {\n  const result = await Game.entity.setOwner(connection.worldId, animal.id, animal.dimensionId, owner.id);\n  console.log(result.current.isTame, result.current.ownerEntityId);\n  await mcpe.world(connection.worldId).entity(animal.id).setOwner(animal.dimensionId, owner.id);\n}",
   },
@@ -5011,9 +5011,9 @@ const apiEntries = [
     thread: "Node -> 服务端游戏线程 -> Node",
     async: "异步 · server only · world.read",
     errors:
-      "需要 world.read。客户端调用返回 SERVER_ONLY_API。目标无效返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE 或 ENTITY_EQUIPMENT_STATE_INVALID。",
+      "需要 world.read。客户端调用返回 SERVER_ONLY_API。目标无效返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE 或 ENTITY_EQUIPMENT_STATE_INVALID。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
     example:
-      'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [mob] = await Game.entity.query(connection.worldId, { type: "minecraft:zombie", limit: 1 });\nif (mob) {\n  const equipment = await Game.entity.getEquipment(connection.worldId, mob.id, mob.dimensionId);\n  console.log(equipment.equipment.slots, equipment.equipment.slotIndices);\n}',
+      "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (mob && mob.armorAvailable !== false) {\n  const equipment = await Game.entity.getEquipment(connection.worldId, mob.id, mob.dimensionId);\n  console.log(equipment.equipment.slots, equipment.equipment.slotIndices);\n}",
   },
   {
     id: "Game.entity.setEquipmentSlot",
@@ -5027,9 +5027,9 @@ const apiEntries = [
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。slot 只允许 hand、helmet、chestplate、leggings、boots。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE；非 HumanoidMonster 返回 ENTITY_EQUIPMENT_UNSUPPORTED。物品描述、护甲槽或数量错误返回 INVALID_ITEM_DESCRIPTOR、ITEM_NOT_FOUND、ITEM_NOT_VALID_FOR_ARMOR_SLOT 或 ITEM_COUNT_OUT_OF_RANGE。装备快照错误/等待期变化返回 ENTITY_EQUIPMENT_STATE_INVALID/ENTITY_STATE_CHANGED；before 取消、20 tick 超时或队列拒绝返回 EVENT_GATE_* 或 GAME_COMMAND_REJECTED。",
+      "需要 world.write。slot 只允许 hand、helmet、chestplate、leggings、boots。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE；非 HumanoidMonster 返回 ENTITY_EQUIPMENT_UNSUPPORTED。物品描述、护甲槽或数量错误返回 INVALID_ITEM_DESCRIPTOR、ITEM_NOT_FOUND、ITEM_NOT_VALID_FOR_ARMOR_SLOT 或 ITEM_COUNT_OUT_OF_RANGE。装备快照错误/等待期变化返回 ENTITY_EQUIPMENT_STATE_INVALID/ENTITY_STATE_CHANGED；before 取消、20 tick 超时或队列拒绝返回 EVENT_GATE_* 或 GAME_COMMAND_REJECTED。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
     example:
-      "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (mob) {\n  const result = await Game.entity.setEquipmentSlot(connection.worldId, mob.id, mob.dimensionId, \"helmet\", { id: \"minecraft:iron_helmet\", count: 1 });\n  console.log(result.current.equipment.armor.helmet?.id);\n  await mcpe.world(connection.worldId).entity(mob.id).setEquipmentSlot(mob.dimensionId, \"hand\", null);\n}",
+      "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (mob && mob.armorAvailable !== false) {\n  const result = await Game.entity.setEquipmentSlot(connection.worldId, mob.id, mob.dimensionId, \"helmet\", { id: \"minecraft:iron_helmet\", count: 1 });\n  console.log(result.current.equipment.armor.helmet?.id);\n  await mcpe.world(connection.worldId).entity(mob.id).setEquipmentSlot(mob.dimensionId, \"hand\", null);\n}",
   },
   {
     id: "Game.entity.query",
@@ -6526,14 +6526,14 @@ const apiEntries = [
     signature:
       "Java.call<T>(target: JavaObject | JavaClass, method: string, args?: readonly JavaValue[], options?: JavaCallOptions): Promise<T>",
     description:
-      "需要 java.call。按参数类型调用首个匹配的公开方法。文件读写、Socket/DNS/网络 URL、进程执行、反射及 System/Runtime 的 load/loadLibrary 继续检查 fs.read/fs.write/network.connect/process.spawn/java.reflection/native.call。Method.invoke、Constructor.newInstance、Field 和可追溯 MethodHandle 在执行前复核实际目标，继承方法与返回的标准资源对象也检查。JavaCallOptions.thread 当前被忽略，需要 Android 主线程时使用 Android.ui.call。",
+      "需要 java.call。调用首个参数匹配的公开方法。JavaClass 转成实际 Class，JS 数组按目标元素类型递归转换，Object 中的数组为 Object[]，显式 JSONArray 参数保持 JSON 形状。Uint8Array 按视图范围复制成 byte[]，保留字节位模式。整数目标要求有限整数且在目标范围内。文件、网络、进程、反射和 Native 加载继续检查对应能力，反射转发复核实际目标。JavaCallOptions.thread 当前被忽略，需要主线程时使用 Android.ui.call。返回数组仍是 JavaObject 句柄。",
     returns: "Promise<T>",
     thread: "Node -> Java executor -> Node",
     async: "异步",
     errors:
-      "缺少目标能力返回 PERMISSION_NOT_DECLARED: 能力名。宿主管理成员返回 JAVA_HOST_MANAGEMENT_FORBIDDEN，动态类定义返回 JAVA_DYNAMIC_DEFINITION_REQUIRES_DECLARED_DEX。无法核验的句柄组合返回 JAVA_METHOD_HANDLE_TARGET_UNVERIFIED，收集/展开参数变换返回 JAVA_METHOD_HANDLE_TRANSFORM_UNSUPPORTED。目标句柄失效或跨模组分别返回 JAVA_HANDLE_INVALID/JAVA_HANDLE_NOT_OWNED，未匹配方法返回 JAVA_METHOD_NOT_FOUND。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
+      "缺少能力返回 PERMISSION_NOT_DECLARED: 能力名。非有限数、循环或不可序列化值在 Node 拒绝，错误为 JAVA_ARGUMENT_NONFINITE/JAVA_ARGUMENT_CYCLE/JAVA_ARGUMENT_NOT_SERIALIZABLE。非法字节或类参数返回 JAVA_BYTE_ARRAY_INVALID/JAVA_CLASS_ARGUMENT_INVALID，数组元素不匹配使方法不匹配。宿主管理成员、动态类定义和不可核验句柄按 JAVA_* 对应错误拒绝，跨模组对象返回 JAVA_HANDLE_NOT_OWNED。未匹配方法返回 JAVA_METHOD_NOT_FOUND，非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
     example:
-      '// mod.json permissions 声明 java.call 和 fs.read。\nconst File = await Java.type("java.io.File");\nconst file = await Java.construct(File, ["/sdcard/example.txt"]);\nconst exists = await Java.call<boolean>(file, "exists");\nconsole.log(exists);',
+      'type JavaObject = import("@mcpe/api").JavaObject;\n// mod.json permissions 声明 java.call 和 java.reflection。\nconst ReflectArray = await Java.type("java.lang.reflect.Array");\nconst StringType = await Java.type("java.lang.String");\nconst values = await Java.call<JavaObject>(ReflectArray, "newInstance", [StringType, 3]);\ntry {\n  await Java.call(ReflectArray, "set", [values, 0, "中文🙂"]);\n  console.log(await Java.call<string>(ReflectArray, "get", [values, 0]));\n} finally {\n  await Java.release(values);\n}',
   },
   {
     id: "Java.construct",
@@ -6541,14 +6541,14 @@ const apiEntries = [
     signature:
       "Java.construct<T extends JavaObject>(type: JavaClass<T>, args?: readonly JavaValue[], options?: JavaCallOptions): Promise<T>",
     description:
-      "需要 java.call。调用公开构造方法并返回调用方拥有的对象句柄。文件流、随机文件与 Socket 等构造器继续检查对应文件或网络能力。动态 ClassLoader 和字节码定义使用清单声明的可信 Dex 路径。已安装 Dex/Native 在同进程执行，其内部代码属于可信模块边界。",
+      "需要 java.call。先按目标构造器完整转换类描述符、普通数组和 Uint8Array，再调用公开构造方法。Uint8Array 的 0..255 位模式写入 Java byte[]，普通 byte[] 数组使用 -128..127。嵌套类描述符使用调用方已选中的库授权。文件流、随机文件与 Socket 继续检查对应能力。动态 ClassLoader 和字节码定义使用声明的可信 Dex 路径。已安装 Dex/Native 属于同进程可信代码。",
     returns: "Promise<T>",
     thread: "Node -> Java executor -> Node",
     async: "异步",
     errors:
-      "高风险能力未声明返回 PERMISSION_NOT_DECLARED: 能力名。动态 ClassLoader 返回 JAVA_DYNAMIC_DEFINITION_REQUIRES_DECLARED_DEX，宿主管理构造器拒绝访问。未匹配构造方法返回 JAVA_CONSTRUCTOR_NOT_FOUND。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。Java executor 队列容量不设上限。",
+      "高风险能力未声明返回 PERMISSION_NOT_DECLARED: 能力名。非法字节或类参数返回 JAVA_BYTE_ARRAY_INVALID/JAVA_CLASS_ARGUMENT_INVALID，数组元素不匹配返回 JAVA_CONSTRUCTOR_NOT_FOUND。动态 ClassLoader 返回 JAVA_DYNAMIC_DEFINITION_REQUIRES_DECLARED_DEX，宿主管理构造器拒绝访问。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。Java executor 队列容量不设上限。",
     example:
-      'const UriBuilder = await Java.type("android.net.Uri$Builder");\nconst builder = await Java.construct(UriBuilder);',
+      '// mod.json permissions 声明 java.call。\nconst ByteArrayInputStream = await Java.type("java.io.ByteArrayInputStream");\nconst memory = await Java.construct(ByteArrayInputStream, [new Uint8Array([0x80, 0xFF])]);\ntry {\n  console.log(await Java.call<number>(memory, "read")); // 128\n  console.log(await Java.call<number>(memory, "read")); // 255\n} finally {\n  await Java.call(memory, "close");\n  await Java.release(memory);\n}',
   },
   {
     id: "Java.release",
