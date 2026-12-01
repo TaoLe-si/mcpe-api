@@ -8753,14 +8753,29 @@ declare module "@mcpe/bridge" {
     readonly data?: Readonly<Record<string, JsonValue>>;
   }
 
-  /** 注册可通过 Game.entity.spawn 创建的自定义实体。行为、模型和碰撞体使用指定的原生实体。 */
+  /** 当前 MobFactory 的 36 种非玩家原生基础类型，复用 EntityType 名称映射。复合名称同时接受原生紧凑拼写和下划线别名。 */
+  export type EntityRegistryBase =
+    | "minecraft:chicken" | "minecraft:cow" | "minecraft:mushroomcow" | "minecraft:mushroom_cow"
+    | "minecraft:pig" | "minecraft:sheep" | "minecraft:wolf" | "minecraft:ocelot" | "minecraft:bat" | "minecraft:rabbit"
+    | "minecraft:horse" | "minecraft:donkey" | "minecraft:mule"
+    | "minecraft:skeletonhorse" | "minecraft:skeleton_horse" | "minecraft:zombiehorse" | "minecraft:zombie_horse"
+    | "minecraft:squid" | "minecraft:villager" | "minecraft:irongolem" | "minecraft:iron_golem"
+    | "minecraft:snowgolem" | "minecraft:snow_golem" | "minecraft:creeper" | "minecraft:zombie" | "minecraft:husk"
+    | "minecraft:zombievillager" | "minecraft:zombie_villager" | "minecraft:skeleton"
+    | "minecraft:witherskeleton" | "minecraft:wither_skeleton" | "minecraft:stray" | "minecraft:spider"
+    | "minecraft:cavespider" | "minecraft:cave_spider" | "minecraft:slime" | "minecraft:enderman"
+    | "minecraft:pigzombie" | "minecraft:pig_zombie" | "minecraft:silverfish"
+    | "minecraft:lavaslime" | "minecraft:lava_slime" | "minecraft:ghast" | "minecraft:blaze" | "minecraft:witch"
+    | "minecraft:tripodcamera" | "minecraft:tripod_camera" | "minecraft:camera";
+
+  /** 注册可通过 Game.entity.spawn 创建的自定义实体。原生基础类型提供自身行为、碰撞与渲染。 */
   export interface EntityRegistryDefinition {
     readonly id: ItemIdentifier;
     /** 可选的初始原生名称标签，UTF-8 最多 256 字节。 */
     readonly name?: string;
     readonly data: {
-      readonly base: "minecraft:pig" | "minecraft:cow" | "minecraft:sheep" | "minecraft:chicken"
-        | "minecraft:zombie" | "minecraft:skeleton" | "minecraft:creeper";
+      /** 原生基础类型。支持当前 factory 的全部非玩家 Mob，包括村民、末影人、马/僵尸/骷髅变体和相机。生成、存档与网络保留具体基础类型，同时保存此定义的命名空间 ID。 */
+      readonly base: EntityRegistryBase;
       /** 初始与最大生命值，整数 1..1024。省略时使用原生值。 */
       readonly maxHealth?: number;
       /** true 启用原生持久化标志，省略或 false 时沿用原生规则。 */
@@ -8773,7 +8788,7 @@ declare module "@mcpe/bridge" {
   export interface EntityAppearanceDefinition {
     /** 活动资源包 InUserPackage 中的主模型纹理键，最多 256 字符。缺失时使用基础实体纹理。 */
     readonly texture?: string;
-    /** 活动资源包 mob.models 中的 geometry.* 键。缺少模型或原版动画骨骼时回退原版模型。 */
+    /** 活动资源包 mob.models 中的 geometry.* 键。猪、牛、羊、鸡、僵尸、普通骷髅和苦力怕具有自定义骨骼适配；其他基础类型、缺失模型或骨骼不匹配时使用该基础实体的原生模型。 */
     readonly geometry?: `geometry.${string}`;
     /** 仅 minecraft:sheep 可用。剪毛后使用的 geometry.* 键，省略时保留原版剪毛模型。 */
     readonly shearedGeometry?: `geometry.${string}`;
@@ -10807,7 +10822,7 @@ declare module "@mcpe/bridge" {
     ): Promise<T | null>;
     /** 原子写入一个模组私有键。 */
     /** @param key 非空存储键，UTF-8 编码后最多 512 字节，不能包含 NUL。 */
-    /** @param value JSON 兼容值，序列化后最多 1 MiB；当前命名空间文档最多 4 MiB。 */
+    /** @param value JSON 兼容值，序列化后最多 1 MiB，文档最多 4 MiB。undefined、非有限数字、函数、Symbol、BigInt 及其嵌套值以 STORAGE_INVALID_VALUE 拒绝。 */
     /** @permission 需要 storage.write。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     set<T extends JsonValue>(
@@ -12388,7 +12403,7 @@ declare module "@mcpe/bridge" {
     /** @param options 兼容请求选项，signal 与 timeoutMs 不会取消已入队的存储读取。 */
     get<T extends JsonValue = JsonValue>(key: string, options?: RequestOptions): Promise<T | null>;
     /** @param key 非空存储键，UTF-8 编码后最多 512 字节，不能包含 NUL。 */
-    /** @param value JSON 兼容值，序列化后最多 1 MiB；当前命名空间文档最多 4 MiB。 */
+    /** @param value JSON 兼容值，序列化后最多 1 MiB，文档最多 4 MiB。undefined、非有限数字、函数、Symbol、BigInt 及其嵌套值以 STORAGE_INVALID_VALUE 拒绝。 */
     /** @param options 兼容请求选项，signal 与 timeoutMs 不会撤销已入队的写入。 */
     set<T extends JsonValue>(key: string, value: T, options?: RequestOptions): Promise<void>;
     /** @param key 非空存储键，UTF-8 编码后最多 512 字节，不能包含 NUL。 */

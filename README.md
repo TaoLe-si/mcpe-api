@@ -763,7 +763,7 @@ console.log(recipe.id, shapeless.id, smelting.id, particle.id, sound.id, loot.id
 
 ### 原生实体配置
 
-自定义实体可选猪、牛、羊、鸡、僵尸、骷髅或苦力怕作基础类型，沿用其原生 AI、模型、碰撞和繁殖或转换逻辑。可另外设置初始名称标签、最大生命值和持久化标志。`Game.entity.get`、`Game.entity.query` 和实体事件返回自定义类型 ID，查询时可用该 ID 精确筛选。
+自定义实体可选择当前 MobFactory 能构造的全部 36 种非玩家 Mob，沿用其原生 AI、模型、碰撞和自身交互。包括村民、末影人、五种马、Husk/Stray/WitherSkeleton 变体、各原生动物与怪物，以及相机。`base` 复用原生 EntityType 名称映射，复合名称可用紧凑原生拼写或下划线别名，例如 `minecraft:witherskeleton` 与 `minecraft:wither_skeleton`。可另外设置初始名称标签、最大生命值和持久化标志。`Game.entity.get`、`Game.entity.query` 和实体事件返回自定义类型 ID，查询时可用该 ID 精确筛选。
 
 ```js
 // 服务端内容注册阶段。
@@ -786,9 +786,11 @@ await Game.entity.spawn({
 
 NBT 与联网实体生成包保留原生基础类型和命名空间 ID，注册顺序可以变化。已有存档即使暂时缺少定义，也能按原有基础类型、名称和生命值恢复，且仍可用自定义 ID 查找。生成新实例需要已注册定义。支持当前实体数据线格式的旧客户端可显示原生基础类型与属性，识别自定义 ID 的脚本接口需要新版引擎。
 
+同一注册入口可使用 `data: { base: "minecraft:villager", maxHealth: 32, persistent: true }` 创建自定义村民，或使用 `base: "minecraft:enderman"` 创建自定义末影人。新实例继续使用原生 Villager/EnderMan 类型，可调用既有交易资料、携带方块等对应实体 API。马、僵尸和骷髅变体在生成、存档重载与客户端生成时保留具体基础变体。
+
 客户端以实体 ID 和基础类型匹配 `appearance`，在资源加载和活动资源包切换时从清单解析主模型纹理。纹理应使用所选模型的 UV 布局，缺少映射或文件时回到原版主模型纹理。`scale` 调整模型渲染大小，碰撞和原生交互继续使用基础实体尺寸。`walkAnimationSpeed` 调整行走相位，其他原版动画沿用基础类型。联机时客户端需安装对应的模组定义和资源包才能显示相同外观。
 
-`appearance.geometry` 从活动资源包的 `mob.models` 选择 `geometry.*` 模型，仍由基础类型的原生模型类驱动动画。猪、牛、羊和苦力怕模型需要 `head`、`body` 与 `leg0`..`leg3`。鸡需要 `head`、`beak`、`comb`、`body`、`leg0`、`leg1`、`wing0`、`wing1`。僵尸和骷髅需要 `head`、`body`、`leftArm`、`rightArm`、`leftLeg`、`rightLeg`，并可使用 `hat`。羊可另给 `shearedGeometry`。附加骨骼只在原版模型类读取时生效，可把装饰立方体放在受原版动画驱动的骨骼中。模型不存在或缺少必需骨骼时使用当前状态的原版模型。
+`appearance.geometry` 从活动资源包的 `mob.models` 选择 `geometry.*` 模型，仍由基础类型的原生模型类驱动动画。猪、牛、羊和苦力怕模型需要 `head`、`body` 与 `leg0`..`leg3`。鸡需要 `head`、`beak`、`comb`、`body`、`leg0`、`leg1`、`wing0`、`wing1`。僵尸和普通骷髅需要 `head`、`body`、`leftArm`、`rightArm`、`leftLeg`、`rightLeg`，并可使用 `hat`。羊可另给 `shearedGeometry`，其他基础类型携带该字段会拒绝注册。其余新增基础类型使用自身的原生模型。附加骨骼只在原版模型类读取时生效，可把装饰立方体放在受原版动画驱动的骨骼中。模型不存在或缺少必需骨骼时使用当前状态的原版模型。
 
 沿用原版猪的模型时，可先在资源包清单的 `resources.models` 中把 `mob.models` 映射到 `models/mobs.json`，并在该文件加入 `{ "geometry.example.pack_pig:geometry.pig": {} }`。注册时引用继承冒号前的 `geometry.example.pack_pig`。
 

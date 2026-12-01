@@ -5920,14 +5920,14 @@ id: "mcpe.Entity.get",
     status: "implemented",
     signature:
       "Game.registry.registerEntity(definition: EntityRegistryDefinition): Promise<RegistryResult>",
-    description: "在内容注册阶段登记使用原版实体作为基础的自定义类型。Game.entity.spawn 通过命名空间 ID 创建实体，原版基础类型提供 AI、碰撞和模型。客户端可按 ID 和原生基础类型匹配活动资源包模型、主模型纹理、视觉缩放与行走动画相位。命名空间 ID 写入 NBT 和实体生成元数据。",
+    description: "在内容注册阶段登记使用原生 Mob 作为基础的自定义类型。base 复用原生 EntityType 名称映射，支持当前 MobFactory 的全部 36 种非玩家类型，包括村民、末影人、五种马、Husk/Stray/WitherSkeleton 及相机。复合名可用紧凑原生名称或下划线别名。Game.entity.spawn 通过命名空间 ID 创建实体，原生基础类型提供 AI、碰撞、模型和自身交互。命名空间 ID 与具体基础变体同时保留于 NBT 和实体生成数据。appearance 可覆盖主模型纹理、视觉缩放和行走相位；自定义 geometry 在已有基础模型适配之外使用原生模型，shearedGeometry 仅羊可用。",
     returns: "Promise<RegistryResult>",
     thread: "内容注册线程 -> Node",
     async: "异步 · server only · registry.entity",
     errors:
       "客户端调用返回 SERVER_ONLY_API。需要 registry.entity。类型或字段非法返回 ENTITY_INVALID_DEFINITION，注册冻结或 ID 冲突返回 REGISTRY_FROZEN 或 REGISTRY_ID_CONFLICT。缺少对应定义时新的生成请求返回 ENTITY_NOT_FOUND。",
     example:
-      "// 服务端内容注册阶段。客户端资源包提供对应纹理键。\nawait Game.registry.registerEntity({\n  id: \"example:pack_pig\", name: \"驮猪\",\n  data: {\n    base: \"minecraft:pig\", maxHealth: 32, persistent: true,\n    appearance: { texture: \"textures/entity/pack_pig.png\", geometry: \"geometry.example.pack_pig\", scale: 1.15, walkAnimationSpeed: 0.9 }\n  }\n});\n// 世界连接后，在已加载区块调用。\n// await Game.entity.spawn({ worldId, entityId: \"example:pack_pig\", position: { x: 8, y: 65, z: 8 } });",
+      "// 服务端内容注册阶段。客户端资源包提供对应纹理键。\nawait Game.registry.registerEntity({\n  id: \"example:pack_pig\", name: \"驮猪\",\n  data: {\n    base: \"minecraft:pig\", maxHealth: 32, persistent: true,\n    appearance: { texture: \"textures/entity/pack_pig.png\", geometry: \"geometry.example.pack_pig\", scale: 1.15, walkAnimationSpeed: 0.9 }\n  }\n});\nawait Game.registry.registerEntity({\n  id: \"example:trader\", name: \"商人\",\n  data: { base: \"minecraft:villager\", maxHealth: 32, persistent: true }\n});\nawait Game.registry.registerEntity({\n  id: \"example:porter\", name: \"搬运者\",\n  data: { base: \"minecraft:enderman\", maxHealth: 40, persistent: true }\n});\n// 世界连接后，在已加载区块调用。\n// await Game.entity.spawn({ worldId, entityId: \"example:trader\", dimensionId: \"overworld\", position: { x: 8, y: 65, z: 8 } });",
   },
   {
     id: "Game.registry.registerFluid",
@@ -6952,7 +6952,7 @@ id: "mcpe.Entity.get",
     thread: "Storage worker -> Node",
     async: "异步",
     errors:
-      "需要 storage.write。键无效返回 STORAGE_INVALID_KEY，值序列化后超过 1 MiB 返回 STORAGE_VALUE_TOO_LARGE，文档超过 4 MiB 返回 STORAGE_DOCUMENT_TOO_LARGE。读取、写入或提交失败分别返回 STORAGE_OPEN_FAILED、STORAGE_WRITE_FAILED、STORAGE_COMMIT_FAILED；文档损坏返回 STORAGE_DOCUMENT_CORRUPT，worker 异常返回 STORAGE_TASK_EXCEPTION。宿主停止或模组代数失效分别返回 ENGINE_STOPPING、MOD_GENERATION_EXPIRED。Storage worker 队列容量不设上限。",
+      "需要 storage.write。undefined、非有限数字、函数、Symbol、BigInt 及其嵌套值在提交前以 STORAGE_INVALID_VALUE 拒绝。键无效返回 STORAGE_INVALID_KEY，值序列化后超过 1 MiB 返回 STORAGE_VALUE_TOO_LARGE，文档超过 4 MiB 返回 STORAGE_DOCUMENT_TOO_LARGE。读取、写入或提交失败分别返回 STORAGE_OPEN_FAILED、STORAGE_WRITE_FAILED、STORAGE_COMMIT_FAILED；文档损坏返回 STORAGE_DOCUMENT_CORRUPT，worker 异常返回 STORAGE_TASK_EXCEPTION。宿主停止或模组代数失效分别返回 ENGINE_STOPPING、MOD_GENERATION_EXPIRED。Storage worker 队列容量不设上限。",
     example: 'const value = { text: "前缀\\u0000中文🙂", precise: 0.12345678901234566 };\nawait Storage.set("settings", value);',
   },
   {
@@ -9277,7 +9277,7 @@ apiEntries.push(
     "returns": "Promise<void>",
     "thread": "Storage worker -> Node",
     "async": "异步",
-    "errors": "需要 storage.write。键无效返回 STORAGE_INVALID_KEY，值序列化后超过 1 MiB 返回 STORAGE_VALUE_TOO_LARGE，文档超过 4 MiB 返回 STORAGE_DOCUMENT_TOO_LARGE。读取、写入或提交失败分别返回 STORAGE_OPEN_FAILED、STORAGE_WRITE_FAILED、STORAGE_COMMIT_FAILED；文档损坏返回 STORAGE_DOCUMENT_CORRUPT，worker 异常返回 STORAGE_TASK_EXCEPTION。宿主停止或模组代数失效分别返回 ENGINE_STOPPING、MOD_GENERATION_EXPIRED。Storage worker 队列容量不设上限。 模组卸载后新调用返回 MOD_UNLOADED。",
+    "errors": "需要 storage.write。undefined、非有限数字、函数、Symbol、BigInt 及其嵌套值在提交前以 STORAGE_INVALID_VALUE 拒绝。键无效返回 STORAGE_INVALID_KEY，值序列化后超过 1 MiB 返回 STORAGE_VALUE_TOO_LARGE，文档超过 4 MiB 返回 STORAGE_DOCUMENT_TOO_LARGE。读取、写入或提交失败分别返回 STORAGE_OPEN_FAILED、STORAGE_WRITE_FAILED、STORAGE_COMMIT_FAILED；文档损坏返回 STORAGE_DOCUMENT_CORRUPT，worker 异常返回 STORAGE_TASK_EXCEPTION。宿主停止或模组代数失效分别返回 ENGINE_STOPPING、MOD_GENERATION_EXPIRED。Storage worker 队列容量不设上限。 模组卸载后新调用返回 MOD_UNLOADED。",
     "example": "const value = { text: \"前缀\\u0000中文🙂\", precise: 0.12345678901234566 };\nawait mcpe.storage.set(\"settings\", value);",
     "side": "both"
   },
