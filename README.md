@@ -52,6 +52,10 @@ Horse 载入以通用 `Items` 为权威，旧 `ChestItems`、`SaddleItem`、`Arm
 
 模组 `Game.player` 和 OOP `Player` 写入在 before 阶段记录 `playerInstanceId`，提交前重新定位并核对同一原生 Player 实例。相同玩家名称、唯一 ID 和连接 GUID 被新对象复用时，旧请求返回 `PLAYER_TARGET_CHANGED`，玩家已离线返回 `PLAYER_NOT_FOUND`。这也覆盖本地玩家空 ID 句柄与背包、热栏、权限、重生点、物品使用等专用写入路径。
 
+`engine.init` 支持返回 Promise 的监听器。宿主按依赖图解析后的顺序逐个初始化模组，等待前一个模组 before、main、after 阶段的异步工作完成，再继续后一个模组。全部初始化完成后冻结注册内容并继续创建世界。入口先订阅事件，在监听器内 `await` 注册调用。初始化失败会保留错误并停止本次启动，尚未完成的 Promise 保持等待，客户端菜单与退出操作可继续使用。世界建立前调用依赖世界的接口返回 `WORLD_NOT_CONNECTED`。命令注册也需要已连接世界，应放在世界就绪通知之后。
+
+初始化可以等待真实的 `Storage`、`Java` 和 timer 结果，before 阶段登记的 `waitUntil` 也属于完成范围。客户端在等待时先准备原版物品供菜单使用，成功后由客户端更新线程物化动态内容并刷新相关资源。动态物品此时解析已登记的自定义效果。载入世界或连接服务器的请求保存到就绪后续行，新的请求替换旧请求，离开或资源重载完成会清除旧请求。专服在尚无世界时继续处理允许的宿主请求，就绪后创建世界一次。提前调用 `Registry.materializeCustom()` 返回 `MOD_STARTUP_PENDING`。
+
 `events.before(name, listener)` 和 `events.after(name, listener)` 使用同一事件名表示两个阶段。已接入的游戏事件会广播给所有已加载 JavaScript 模组，before 由各模组共同参与，任一模组取消即拒绝动作，after 也会广播给所有模组。普通 `events.emit/dispatch` 仍按每个模组的 FIFO 队列处理；宿主 before gate 与 after 广播采用独立可重入调度，因此监听器等待同模组的 `Game.*` 写入不会造成 FIFO 自锁。每个模组收到独立的递归冻结 JSON payload。任一模组取消或失败时 gate 立即且只拒绝一次，不等待其余挂起监听器；等待中的模组卸载也会立即拒绝同一 gate 并清理 nonce，迟到结果不会重复结算。Before 监听器可以调用 `waitUntil()` 等待异步检查，并对可取消事件调用 `cancel(reason)` 或 `preventDefault(reason)`。订阅选项里的 `signal` 会解除监听器订阅，不会取消当前事件。`events.dispatch()` 的 `RequestOptions.signal` 可取消自定义事件 before 默认阶段，随后仍会派发 after 结果。`EventListenerOptions.timeoutMs` 限制监听器等待，超时会取消 before 默认阶段，但不会强行终止已经运行的 JS 回调。当前世界生命周期通知是游戏线程异步投递，before 取消不会追溯撤销已经完成的游戏动作。
 
 当前游戏写入挂点包括 `world.setBlock.before/after`、`entity.remove.before/after`、`entity.health.heal.before/after`、`entity.target.set.before/after`、`entity.persistent.set.before/after`、`entity.leashHolder.set.before/after`、`entity.owner.set.before/after`、`player.hotbar.link.before/after`、`player.itemUse.stop.before/after`、`world.particle.spawn.before/after`、`world.experienceOrb.spawn.before/after`、`world.item.spawn.before/after`、`Game.player` 写入事件，以及世界天气、默认出生点、昼夜循环、实体生成、自然生物生成和敌对生物生成设置事件。setBlock hook 只覆盖由 `Game.world.enqueue()` 提交的单条 `setBlock` 命令。实体删除 before 载荷带当前维度、实体类型和位置快照，gate 恢复时重新定位并复核相同实体；成功后 after 的 current 可能为空对象。玩家写入事件名为 `player.experience.add`、`player.experience.addLevels`、`player.health.set`、`player.health.heal`、`player.gameType.set`、`player.vitals.set`、`player.effect.add`、`player.effect.remove`、`player.abilities.set`、`player.hotbar.link`、`player.itemUse.stop` 和 `player.item.enchantments.set`，事件在操作对应名称后添加 `.before` 或 `.after`。Before 可在真实写入前取消，after 只报告提交结果。所有已加载模组均可观察和拦截这些事件，任一 before 监听器取消即拒绝；写入 gate 最多等待 20 个游戏 tick，超时默认拒绝。模组 Game API 发起的 world/setBlock/player/entity 写入事件在 payload 根部提供 `sourceModId`，网络玩家动作触发的事件没有该字段。
@@ -642,12 +646,47 @@ console.log(player, result.playerId, result.authoritative);
 ```
 - `Game.command.execute` 和 `Game.command.register` 已接入游戏线程。注册 API 由 Node 回调句柄、独立 host registrationId、ServerCommandParser 异步分发和结果回送组成。`usage` 参数语法沿用旧 ServerCommandParser，只支持 `s`（文本）、`n`（整数）和可选分隔符 `|`，例如 `s|nn`。`CommandDeclaration.description` 和 `permission` 目前只作为注册元数据保存，旧版解析器不显示 description，也不按 permission 字段单独授权。注册需要清单声明 `command.register`，客户端调用返回 `SERVER_ONLY_API`，未连接世界返回 `WORLD_NOT_CONNECTED`，同名命令返回 `COMMAND_NAME_TAKEN`。handler 返回必须含 boolean `success`，可选 message 字符串和有限 value 数字，结果 JSON 上限为 65536 字节。注销通过返回句柄的 `unregister()` 异步完成，Node 先停用 callback 并结束在途调用，再按模组、callbackId 和 host registrationId 校验并移除宿主注册；重复或失效注销返回 `COMMAND_REGISTRATION_NOT_FOUND` 或 `COMMAND_REGISTRATION_STALE`。世界关闭会使 `CommandContext.signal` abort，正在等待的 handler 结果以 `WORLD_CLOSED` 结算，模组卸载和显式注销以 `COMMAND_UNREGISTERED` 结束在途调用。
 - `Game.blockEntity` 提供方块实体 JSON 数据副本读写类型，禁止跨线程暴露原始游戏对象指针。
-- `Game.registry` 支持命名空间方块与数据物品定义，并提供实体、流体、附魔、状态效果、配方、粒子、声音、战利品表和 `registerCustom(kind, definition)` 类型扩展接口。上述扩展定义使用专用 TypeScript 接口，`data` 保存类型专属 JSON。当前动态方块会创建运行时 `Block`、方块物品和渲染对象，动态数据物品会创建运行时 `Item`。状态效果会分配大于 23 的动态 ID，支持 `harmful`、RGB `color`、`icon`、`durationModifier` 和原生 Attribute `modifiers`，并支持用资源 ID 调用玩家 add/remove、NBT 保存和兼容客户端动态包同步。效果定义的 icon 可用 -1..255 整数选择原版效果 atlas 槽位（-1 表示无原版图标），也可传字符串指定活动资源包 InUserPackage 纹理路径。自定义纹理会在效果详情页与主 HUD 绘制，HUD 按屏幕可用空间安排可见效果，不受动态效果 ID 限制。纹理缓存随资源包 generation 更新，缺失纹理时不绘制自定义图标。动态附魔定义已接入槽位、兼容性、随机成本、附魔书、NBT 与物品效果计算。玩家附魔读写使用 namespaced string ID，内置附魔仍存为原版 ShortTag 数值 ID，动态附魔存为资源 ID StringTag。动态附魔的 CraftingData 使用 `NamespacedEnchantList` capability 和 namespaced ID 的 type 7 线格式；纯内置附魔仍使用 type 4 数值 ID 兼容旧客户端。服务端存在动态附魔定义时会在握手拒绝不支持该 capability 的旧协议客户端；该能力只确认线格式支持，不校验两端定义一致，因此两端须安装相同模组版本及兼容定义，当前没有注册表指纹比对。注册冲突目标必须已存在且不能指向自身。自定义方块通过 loot.table 使用原生加权掉落表。声音事件使用客户端活动资源包的音频文件。自定义实体与粒子分别可通过其命名空间 ID 生成。所有专用注册方法都在 server side 进入异步内容注册队列，注册表冻结后返回 `REGISTRY_FROZEN`，未声明对应 registry 能力时拒绝。专用 ServerInstance 已接入 ModHost/Node 启动路径，独立服务端启动器仍待实现。
-- `Game.registry.getEffectDefinition(resourceId)` 在 server side 通过 `registry.read` 排入游戏线程，读取已物化原版或动态 `MobEffect` 的 JSON 值快照。结果包含资源 ID、运行时数值 ID、descriptionId、harmful、RGB color、icon、durationModifier、instantaneous、disabled 和属性 modifier 快照，并附带 `observedOn`、`authoritative`、tick 与 revision。返回值不暴露运行时指针，也不会修改效果定义。未连接世界返回 `WORLD_NOT_CONNECTED`，未知资源 ID 返回 `EFFECT_NOT_FOUND`。客户端调用返回 `SERVER_ONLY_API`。
-- `Game.registry.registerRecipe` 已物化 `shaped`、`shapeless` 3×3 工作台配方与 `smelting` 熔炉配方。注册阶段严格检查结构和字段，不接受未知字段或 `userData`。原料与产物物品引用在所有 Item 定义物化后解析。缺失物品返回 `RECIPE_ITEM_NOT_FOUND` 并导致该批配方物化失败、中止开世界。产物数量必须为 1..255 且不超过物品 `maxStackSize`，每个工作台格和每条熔炉配方输入固定消耗一件。配方物化发生在原版 `Recipes::init()` 之后，工作台和熔炉配方由服务端通过 `CraftingDataPacket` 同步给兼容客户端。熔炉输入先按精确 item ID+aux 查找，再查 aux=-1 通配项，最后沿用原版 ID 配方。每次本地服务器开世界都会重建原版和模组熔炉配方表。协商客户端的经典背包 2×2 与活动工作台 3×3 静态配方由服务端复核真实食材、产物和完整库存后提交，工作台会话绑定玩家、维度、区块和容器代数。当前 dedicated `ServerInstance` 未启动 ModHost 脚本运行时。
+- `Game.registry` 支持命名空间方块与数据物品定义，并提供实体、流体、附魔、状态效果、配方、粒子、声音、战利品表和 `registerCustom(kind, definition)` 类型扩展接口。上述扩展定义使用专用 TypeScript 接口，`data` 保存类型专属 JSON。当前动态方块会创建运行时 `Block`、方块物品和渲染对象，动态数据物品会创建运行时 `Item`。状态效果会分配大于 23 的动态 ID，支持 `harmful`、RGB `color`、`icon`、`durationModifier`、原生 Attribute `modifiers`、独立 `buffs` 和 `instantaneous`，并支持用资源 ID 调用玩家 add/remove、NBT 保存和兼容客户端动态包同步。效果定义的 icon 可用 -1..255 整数选择原版效果 atlas 槽位（-1 表示无原版图标），也可传字符串指定活动资源包 InUserPackage 纹理路径。自定义纹理会在效果详情页与主 HUD 绘制，HUD 按屏幕可用空间安排可见效果，不受动态效果 ID 限制。纹理缓存随资源包 generation 更新，缺失纹理时不绘制自定义图标。动态附魔定义已接入槽位、兼容性、随机成本、附魔书、NBT 与物品效果计算。玩家附魔读写使用 namespaced string ID，内置附魔仍存为原版 ShortTag 数值 ID，动态附魔存为资源 ID StringTag。动态附魔的 CraftingData 使用 `NamespacedEnchantList` capability 和 namespaced ID 的 type 7 线格式；纯内置附魔仍使用 type 4 数值 ID 兼容旧客户端。服务端存在动态附魔定义时会在握手拒绝不支持该 capability 的旧协议客户端；该能力只确认线格式支持，不校验两端定义一致，因此两端须安装相同模组版本及兼容定义，当前没有注册表指纹比对。注册冲突目标必须已存在且不能指向自身。自定义方块通过 loot.table 使用原生加权掉落表。声音事件使用客户端活动资源包的音频文件。自定义实体与粒子分别可通过其命名空间 ID 生成。所有专用注册方法都在 server side 进入异步内容注册队列，注册表冻结后返回 `REGISTRY_FROZEN`，未声明对应 registry 能力时拒绝。专用 ServerInstance 已接入 ModHost/Node 启动路径，独立服务端启动器仍待实现。
+
+自定义效果可通过 `data.buffs` 配置任意数量的属性 buff。每项必须提供效果内唯一的 `id`、目标 `attribute`、`mode`、`buffType` 和有限 `baseAmount`。本地 ID 只接受小写字母、数字、下划线、连字符和点。`attribute` 使用 `generic.health` 等实际原生名称，或提前登记的自定义属性资源 ID。目标未附加该属性时沿原生逻辑跳过。
+
+`mode="instant"` 在每次真实应用时立即执行，`mode="temporal"` 使用合并后的效果持续时间。没有 `durationAmplifier` 时，temporal 在每次实际属性 tick 使用 `baseAmount / duration`。配置 `{ kind: "shifted", baseTickInterval }` 后，每次触发使用完整数量，间隔为 `max(1, floor(baseTickInterval / 2^amplifier))`。原生计时器从 -1 开始，属性 tick 先加一，再判断 `(duration - lifeTimer) % interval == 0`。
+
+`valueAmplifier` 可选 `{ kind: "multiply", multiplier }`，数量为 `(amplifier + 1) * multiplier`，或 `{ kind: "shifted", baseValue, multiplier }`，数量为 `multiplier * floor(ldexp(float(baseValue), amplifier) * scale + 0.5)`。提供时替代 `baseAmount`，multiply 沿原生公式忽略 splash scale。应用前按实际等级与 scale 预检有限值，溢出时拒绝。`data.instantaneous=true` 要求非空 instant buffs 且不带 modifiers，应用后立即结算，不保留 ActiveEffects 项，原调用的持续时间参数范围继续适用。
+
+`buffType` 沿原生枚举，接受 health、hunger、saturation、poison、regeneration、absorption、fatalPoison、damageBoost 和 healBoost。生命属性上，poison 执行治疗，regeneration/absorption 执行魔法伤害，poison/regeneration 对亡灵沿原生规则反转。health 的减少使用饥饿伤害，fatalPoison 使用凋零伤害，damageBoost 使用保留至少 1 生命的魔法伤害，healBoost 按增减选择治疗或魔法伤害。其他属性沿各自 delegate 处理。
+
+```js
+// mod.json 的 id 为 example，并声明 registry.effect。
+const { events, Game } = require("@mcpe/api");
+events.on("engine.init", async () => {
+  await Game.registry.registerEffect({
+    id: "example:pulse", name: "生命脉冲",
+    data: { color: 0x6ea9bf, buffs: [{
+      id: "pulse", attribute: "generic.health", mode: "temporal",
+      buffType: "poison", baseAmount: 1,
+      durationAmplifier: { kind: "shifted", baseTickInterval: 50 }
+    }] }
+  });
+  await Game.registry.registerEffect({
+    id: "example:instant_heal", name: "瞬间恢复",
+    data: { instantaneous: true, buffs: [{
+      id: "heal", attribute: "generic.health", mode: "instant",
+      buffType: "poison", baseAmount: 4,
+      valueAmplifier: { kind: "shifted", baseValue: 4, multiplier: 1 }
+    }] }
+  });
+});
+```
+
+- `Game.registry.getEffectDefinition(resourceId)` 在 server side 通过 `registry.read` 排入游戏线程，读取已物化原版或动态 `MobEffect` 的 JSON 值快照。结果包含资源 ID、运行时数值 ID、descriptionId、harmful、RGB color、icon、durationModifier、instantaneous、disabled、属性 modifier 和 buff 定义快照，并附带 `observedOn`、`authoritative`、tick 与 revision。返回值不暴露运行时指针，也不会修改效果定义。未连接世界返回 `WORLD_NOT_CONNECTED`，未知资源 ID 返回 `EFFECT_NOT_FOUND`。客户端调用返回 `SERVER_ONLY_API`。
+
+`getEffectDefinition` 的 `buffs[]` 同时读取原版与动态效果，每项包含 `numericId`、`attribute`、`mode`、`buffType`、`operand`、未放大的 `baseAmount`、`serializable`、`valueAmplifier` 与 `durationAmplifier`。amplifier 采用 buff 自有配置优先、效果全局配置回退的实际原生顺序，无配置返回 null。已公开的 multiply/shifted 类型返回真实配置参数，其他原生扩展返回 `kind="native"` 描述。无 buff 时返回空数组，实际持续时间由施加效果时的参数决定。
+
+- `Game.registry.registerRecipe` 已物化 `shaped`、`shapeless` 3×3 工作台配方与 `smelting` 熔炉配方。注册阶段严格检查结构和字段，不接受未知字段或 `userData`。原料与产物物品引用在所有 Item 定义物化后解析。缺失物品返回 `RECIPE_ITEM_NOT_FOUND` 并导致该批配方物化失败、中止开世界。产物数量必须为 1..255 且不超过物品 `maxStackSize`，每个工作台格和每条熔炉配方输入固定消耗一件。配方物化发生在原版 `Recipes::init()` 之后，工作台和熔炉配方由服务端通过 `CraftingDataPacket` 同步给兼容客户端。熔炉输入先按精确 item ID+aux 查找，再查 aux=-1 通配项，最后沿用原版 ID 配方。每次本地服务器开世界都会重建原版和模组熔炉配方表。协商客户端的经典背包 2×2 与活动工作台 3×3 静态配方由服务端复核真实食材、产物和完整库存后提交，工作台会话绑定玩家、维度、区块和容器代数。专用 `ServerInstance` 在异步初始化完成后物化内容并创建世界。
 - `Game.registry.list(kind?)` 在 server side 通过 `registry.read` 异步读取当前模组可见的注册定义副本，返回 `{ ok, kind?, revision, entries }`。传入类型名时筛选该类型，省略时返回全部类型。`entries` 中每项包含 `kind`、`id`、`owner`、定义修订号和 `definition` JSON 副本。它不会创建尚未接入的原生内容行为。
 - `Game.registry.materializeCustom(kind)` 在 server side 通过 `registry.read` 冻结整个注册表并返回自定义类型定义快照 `{ ok: true, kind, frozen: true, revision, entries }`。`block`、`item`、`entity`、`enchantment` 和 `effect` 等内置类型会被拒绝，`fluid` 可作为注册定义 JSON 快照返回。对已注册流体的动态/静态方块对及可选桶物品由资源加载阶段另行创建，materializeCustom 本身不负责触发该流程；当前仍无专用世界流体查询 API。成功后任何类型都不能继续写入，因此必须在全部注册调用完成后执行。
-- `ItemRegistryDefinition.food` 与 `seed` 会创建原版 `FoodItemComponent` 和 `SeedItemComponent`。Food 支持饥饿恢复、饱和度、肉类标记、食用后转换物品、食用音效和效果列表。资源加载时先初始化原版 MobEffect，再由 ModHost 物化已注册的动态 MobEffect，随后才构造 Item 与 FoodItemComponent，因此食物组件可解析已注册的自定义效果资源 ID，例如 example:chill。食物 effects[].name 应使用小写原版名称或完整小写效果资源 ID；名称未注册或不匹配时，该效果仍按原版组件逻辑忽略。food 未显式设置 `useAnimation`、`useDuration` 时默认使用 eat 动画和 32 tick，显式值会覆盖默认。`handEquipped`、`stackedByData`、`category`、`useAnimation` 和 `useDuration` 会设置对应原生 Item 属性。`icon` 先匹配 `atlas.items` tile。未命中时，包含 `/`、反斜杠或 `.` 的值按活动资源包中的 `InUserPackage` 纹理路径加载，资源清单需能解析该路径；资源缺失会显示 error tile。动态纹理缓存随 ResourcePackManager generation 更新，UI/渲染线程首次使用时同步加载。`fuel` 可使用 1..32767 的整数燃烧 tick 数，或 `{ burnTicks, aux? }`。`aux` 省略或为 -1 表示匹配该物品的任意 aux，指定 0..32767 时仅匹配相同 aux。熔炉燃烧时间查询和燃料槽放入判断优先使用匹配的自定义燃料，未命中时继续查询原版燃料表；客户端燃料槽判断使用本地已物化物品定义。`registerItem` 只校验 seed 的 `crop_result`/`plant_at` 字段结构，引用方块在物品物化阶段解析。缺失引用会返回 `ITEM_COMPONENT_INVALID_DEFINITION` 并导致该批物品物化失败。`tool` 已接入原生攻击伤害、挖掘速度、特殊采集判定与耐久消耗，详见下方工具配置。非法 fuel 定义返回 `REGISTRY_INVALID_DEFINITION`，非法 food/seed 结构返回 `ITEM_COMPONENT_INVALID_DEFINITION`。
+- `ItemRegistryDefinition.food` 与 `seed` 会创建原版 `FoodItemComponent` 和 `SeedItemComponent`。Food 支持饥饿恢复、饱和度、肉类标记、食用后转换物品、食用音效和效果列表。原版物品可先供菜单使用。异步模组初始化完成后，ModHost 先物化动态 MobEffect，再构造自定义 Item 与 FoodItemComponent，因此自定义食物组件可解析已注册的自定义效果资源 ID，例如 example:chill。食物 effects[].name 应使用小写原版名称或完整小写效果资源 ID；名称未注册或不匹配时，该效果仍按原版组件逻辑忽略。food 未显式设置 `useAnimation`、`useDuration` 时默认使用 eat 动画和 32 tick，显式值会覆盖默认。`handEquipped`、`stackedByData`、`category`、`useAnimation` 和 `useDuration` 会设置对应原生 Item 属性。`icon` 先匹配 `atlas.items` tile。未命中时，包含 `/`、反斜杠或 `.` 的值按活动资源包中的 `InUserPackage` 纹理路径加载，资源清单需能解析该路径；资源缺失会显示 error tile。动态纹理缓存随 ResourcePackManager generation 更新，UI/渲染线程首次使用时同步加载。`fuel` 可使用 1..32767 的整数燃烧 tick 数，或 `{ burnTicks, aux? }`。`aux` 省略或为 -1 表示匹配该物品的任意 aux，指定 0..32767 时仅匹配相同 aux。熔炉燃烧时间查询和燃料槽放入判断优先使用匹配的自定义燃料，未命中时继续查询原版燃料表；客户端燃料槽判断使用本地已物化物品定义。`registerItem` 只校验 seed 的 `crop_result`/`plant_at` 字段结构，引用方块在物品物化阶段解析。缺失引用会返回 `ITEM_COMPONENT_INVALID_DEFINITION` 并导致该批物品物化失败。`tool` 已接入原生攻击伤害、挖掘速度、特殊采集判定与耐久消耗，详见下方工具配置。非法 fuel 定义返回 `REGISTRY_INVALID_DEFINITION`，非法 food/seed 结构返回 `ITEM_COMPONENT_INVALID_DEFINITION`。
 
 ```js
 const berry = await Game.registry.registerItem({
@@ -768,6 +807,30 @@ console.log(recipe.id, shapeless.id, smelting.id, particle.id, sound.id, loot.id
 ### 原生实体配置
 
 自定义实体可选择当前 MobFactory 能构造的全部 36 种非玩家 Mob，沿用其原生 AI、模型、碰撞和自身交互。包括村民、末影人、五种马、Husk/Stray/WitherSkeleton 变体、各原生动物与怪物，以及相机。`base` 复用原生 EntityType 名称映射，复合名称可用紧凑原生拼写或下划线别名，例如 `minecraft:witherskeleton` 与 `minecraft:wither_skeleton`。可另外设置初始名称标签、最大生命值和持久化标志。`Game.entity.get`、`Game.entity.query` 和实体事件返回自定义类型 ID，查询时可用该 ID 精确筛选。
+
+`data.initialAttributes` 按属性精确名称配置新实例的 `{base,current?}`。base 写入原生 default[2]，保留该实例原有 min/max，current 省略时使用新 base 和已有 modifier 的实际计算结果，显式 current 必须落在 modifier 后实际范围内。数值要求有限且可表示为 float，范围或计算错误拒绝该次新建，实体尚未加入世界。原生属性须由基础类型附加，自定义属性可先通过 `registerCustom("attribute",...)` 登记，生成时附加至实例。全部初值预检成功后才赋值。`maxHealth` 与 `initialAttributes["generic.health"]` 同时出现会拒绝登记，避免两处生命值配置互相覆盖。
+
+自定义属性须在引用它的实体定义前完成登记，内容初始化先物化属性，再允许世界生成实体。跨模组引用需要声明对提供者的依赖并让提供者先完成登记。初值只用于新生成，重新载入沿既有 Attributes/ModAttributes 的 Base 与 Current 保存恢复，已保存的伤害、消耗和脚本修改值继续保留。原生属性沿现有生成/更新包同步，自定义属性沿已协商的自定义属性协议同步，其 persistent/clientSyncable 仍由属性定义决定。
+
+```js
+// 清单声明 registry.attribute 和 registry.entity，在入口订阅。
+events.on("engine.init", async () => {
+  await Game.registry.registerCustom("attribute", {
+    id: "example:energy", data: { min: 0, default: 20, max: 100 }
+  });
+  await Game.registry.registerEntity({
+    id: "example:porter", name: "搬运者",
+    data: {
+      base: "minecraft:enderman", maxHealth: 40,
+      initialAttributes: {
+        "generic.movementSpeed": { base: 0.35 },
+        "generic.attackDamage": { base: 9 },
+        "example:energy": { base: 60, current: 40 }
+      }
+    }
+  });
+});
+```
 
 ```js
 // 服务端内容注册阶段。

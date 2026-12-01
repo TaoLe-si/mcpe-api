@@ -248,7 +248,7 @@ declare module "@mcpe/bridge" {
 
   /** 宿主生命周期事件的载荷映射。 */
   export interface EngineEventMap {
-    /** 引擎脚本运行时初始化完成。 */
+    /** 脚本入口加载后、内容注册冻结与原生物化前的初始化阶段。宿主等待各 before/on/after 监听器返回的 Promise 及 before.waitUntil 登记的等待完成，再继续内容初始化。此时尚无连接世界，Game.world/player/entity/blockEntity/command 相关请求立即以 WORLD_NOT_CONNECTED 拒绝。监听器异常、取消或等待拒绝使 Host 启动失败，未完成的监听器保持初始化等待，宿主停止会结束该次等待。 */
     "engine.init": { readonly apiVersion: string };
     /** 世界创建完成。宿主通知通过 Node 队列异步投递，before 监听器不能回滚已完成的创建。 */
     "world.created": { readonly worldId: WorldId; readonly seed: number };
@@ -857,22 +857,13 @@ declare module "@mcpe/bridge" {
     /** 玩家属性写入完成或被拒绝后的观察事件。 */
     "player.vitals.set.after": PlayerWriteAfterPayload & { readonly vitals: PlayerVitalsUpdate };
     /** 玩家效果添加完成或被拒绝后的观察事件。 */
-    "player.effect.add.after": PlayerWriteAfterPayload & {
-      readonly effectId: EffectIdentifier;
-      readonly resourceId?: ItemIdentifier;
-      readonly dimensionId?: DimensionId;
-      readonly previous?: PlayerEffectSnapshot | null;
+    "player.effect.add.after": PlayerEffectAfterPayload & {
       readonly durationTicks: number;
       readonly amplifier: number;
       readonly showParticles: boolean;
     };
     /** 玩家效果移除完成或被拒绝后的观察事件。 */
-    "player.effect.remove.after": PlayerWriteAfterPayload & {
-      readonly effectId: EffectIdentifier;
-      readonly resourceId?: ItemIdentifier;
-      readonly dimensionId?: DimensionId;
-      readonly previous?: PlayerEffectSnapshot | null;
-    };
+    "player.effect.remove.after": PlayerEffectAfterPayload;
     /** 玩家能力写入完成或被拒绝后的观察事件。 */
     "player.abilities.set.after": PlayerWriteAfterPayload & {
       readonly abilities: PlayerAbilitiesUpdate;
@@ -2500,7 +2491,7 @@ declare module "@mcpe/bridge" {
     readonly reason?: string;
     readonly executedOn: "server" | "client";
     readonly authoritative: boolean;
-    /** 仅成功后附带的实际值快照。字段随写入类型变化，取消或失败时省略。 */
+    /** 字段随写入类型变化。成功写入提供实际值，效果原生调用抛异常时也提供当时的实际效果状态。 */
     readonly current?: PlayerWriteCurrentState;
   }
 
@@ -3264,7 +3255,7 @@ declare module "@mcpe/bridge" {
       data: T,
       options?: RequestOptions
     ): Promise<EventDispatchResult>;
-    /** 注册生命周期或游戏完成事件监听器。 */
+    /** 注册生命周期或游戏完成事件监听器。engine.init 返回的 Promise 参与内容冻结前的启动等待，失败使宿主启动失败。 */
     /** @param name 事件名称。 */
     /** @param listener 接收事件载荷的回调。 */
     /** @param options 优先级、并发策略和取消信号。 */
@@ -3282,7 +3273,7 @@ declare module "@mcpe/bridge" {
       listener: (event: T) => void | Promise<void>,
       options?: ListenerOptions
     ): Subscription;
-    /** 注册只执行一次的生命周期事件监听器。 */
+    /** 注册只执行一次的生命周期事件监听器。engine.init 的返回 Promise 同样参与启动等待。 */
     /** @param name 事件名称。 */
     /** @param listener 接收事件载荷的回调。 */
     /** @param options 优先级、并发策略和取消信号。 */
@@ -3990,6 +3981,59 @@ declare module "@mcpe/bridge" {
     readonly effect: EntityEffectSnapshot | null;
   }
 
+  /** 效果涉及的单个属性的实际原生状态，包含该属性当前所有 buff 和 modifier。 */
+  export interface EffectAttributeState {
+    /** 按原生 operand 顺序保存最小值、最大值、当前值。非有限值记为 null。 */
+    readonly values: readonly [number | null, number | null, number | null];
+    readonly buffs: readonly {
+      /** 当前运行期的原生 buff 身份。 */
+      readonly id: number;
+      /** 实际持续 tick 数。 */
+      readonly duration: number;
+      /** 原生 lifeTimer，初始为 -1，按实际属性 tick 推进。 */
+      readonly lifeTime: number;
+      /** 当前等级下的实际数量，非有限值记为 null。 */
+      readonly amount: number | null;
+    }[];
+    readonly modifiers: readonly {
+      readonly name: string;
+      /** 非有限值记为 null。 */
+      readonly amount: number | null;
+      readonly operation: number;
+      readonly operand: number;
+    }[];
+  }
+
+  /** 以原生属性名称或自定义命名空间 ID 为键。目标未附加的属性省略。 */
+  export type EffectAttributesState = Readonly<Record<string, EffectAttributeState>>;
+
+  /** 原生效果写入的实际结算详情。提交前拒绝时 after 可省略这些字段。 */
+  export interface EffectMutationDetails {
+    /** 执行期间效果项或相关属性的完整原生状态发生变化时为 true。 */
+    readonly changed: boolean;
+    /** 已进入 Mob::addEffect/removeEffect 时为 true，原生调用随后抛异常时仍为 true。 */
+    readonly writeInvoked: boolean;
+    /** 本次添加在服务端完成了注册数据即时效果的原生应用时为 true，实际属性变化另由 changed 报告。 */
+    readonly applied: boolean;
+    /** 此效果由 instantaneous:true 的自定义数据定义物化时为 true。 */
+    readonly instantaneous: boolean;
+    /** 实际调用前相关属性的值副本。 */
+    readonly previousAttributes: EffectAttributesState;
+    /** 调用完成或抛出异常后相关属性的实际值副本。 */
+    readonly currentAttributes: EffectAttributesState;
+  }
+
+  /** 玩家效果 after 保留既有玩家字段，并附带实际原生结算详情。 */
+  export interface PlayerEffectAfterPayload extends PlayerWriteAfterPayload, Partial<EffectMutationDetails> {
+    readonly effectId: EffectIdentifier;
+    readonly resourceId?: ItemIdentifier;
+    readonly dimensionId?: DimensionId;
+    readonly previous?: PlayerEffectSnapshot | null;
+  }
+
+  /** 玩家效果成功回执。即时效果通过 applied、changed 和属性状态报告实际应用。 */
+  export interface PlayerEffectMutationResult extends PlayerMutationResult, EffectMutationDetails {}
+
   export interface EntityEffectBeforePayload extends EntityFieldWriteBeforePayload {
     readonly effectId: EffectIdentifier;
     readonly resourceId: ItemIdentifier;
@@ -4006,7 +4050,7 @@ declare module "@mcpe/bridge" {
     readonly authoritative: true;
   }
 
-  export interface EntityEffectAfterPayload extends Omit<EntityFieldWriteAfterPayload, "current"> {
+  export interface EntityEffectAfterPayload extends Omit<EntityFieldWriteAfterPayload, "current">, Partial<EffectMutationDetails> {
     readonly effectId: EffectIdentifier;
     readonly resourceId?: ItemIdentifier;
     readonly previous?: EntityEffectSnapshot | null;
@@ -4016,7 +4060,7 @@ declare module "@mcpe/bridge" {
   }
 
   /** 效果操作成功后的服务端回执，原生合并可能使 added 为 false。 */
-  export interface EntityEffectMutationResult {
+  export interface EntityEffectMutationResult extends EffectMutationDetails {
     readonly accepted: true;
     readonly worldId: WorldId;
     readonly entityId: EntityId;
@@ -4029,6 +4073,7 @@ declare module "@mcpe/bridge" {
     readonly removed: boolean;
     /** gate 开始时的效果快照。 */
     readonly previous: EntityEffectSnapshot | null;
+    /** 数据即时效果完成应用后 effectPresent 为 false、effect 为 null，applied 可为 true。 */
     readonly current: EntityEffectCurrentState;
     readonly executedOn: "server";
     readonly authoritative: true;
@@ -8444,7 +8489,7 @@ declare module "@mcpe/bridge" {
     /** @param playerId 玩家名或 EntityUniqueID 十进制字符串。省略、空字符串或 null 使用本地玩家。 */
     /** @param options 调用选项。普通宿主写请求入队后不支持取消或超时中断。 */
     /** before 捕获 previous 效果、原玩家/连接/区块和定义，复核效果代数与实际 tick，允许自然递减/到期。服务端按合并后强度预检属性，客户端保留本地效果副本行为。 */
-    addEffect(worldId: WorldId, effectId: EffectIdentifier, durationTicks: number, amplifier: number, showParticles: boolean, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerMutationResult>;
+    addEffect(worldId: WorldId, effectId: EffectIdentifier, durationTicks: number, amplifier: number, showParticles: boolean, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerEffectMutationResult>;
     /** 移除玩家当前的指定状态效果。 */
     /** @side both。客户端只修改当前连接 Level 的本地玩家状态。 */
     /** @permission 需要 world.write。 */
@@ -8453,7 +8498,7 @@ declare module "@mcpe/bridge" {
     /** @param playerId 玩家名或 EntityUniqueID 十进制字符串。省略、空字符串或 null 使用本地玩家。 */
     /** @param options 调用选项。普通宿主写请求入队后不支持取消或超时中断。 */
     /** before 后重验原玩家/连接/区块、定义、效果代数和实际 tick，允许缺失或自然到期。服务端移除前复用属性有限值预检，客户端只修改本地玩家副本。 */
-    removeEffect(worldId: WorldId, effectId: EffectIdentifier, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerMutationResult>;
+    removeEffect(worldId: WorldId, effectId: EffectIdentifier, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerEffectMutationResult>;
     /** 设置玩家的六项公开能力标志。flying 为 true 时 mayfly 必须为 true。 */
     /** @side both。客户端只修改当前连接 Level 的本地玩家状态。 */
     /** @permission 需要 world.write。 */
@@ -8863,11 +8908,21 @@ declare module "@mcpe/bridge" {
       readonly base: EntityRegistryBase;
       /** 初始与最大生命值，整数 1..1024。省略时使用原生值。 */
       readonly maxHealth?: number;
+      /** 新实例入场前的属性初值，键为精确原生属性名或已登记的自定义属性 ID。自定义属性须先登记，生成时已物化，引用后会附加至新实例。仅影响新生成，NBT 恢复沿已保存值。与 maxHealth 同时配置 generic.health 返回 ENTITY_INVALID_DEFINITION。 */
+      readonly initialAttributes?: Readonly<Record<string, EntityInitialAttributeDefinition>>;
       /** true 启用原生持久化标志，省略或 false 时沿用原生规则。 */
       readonly persistent?: boolean;
       /** 由客户端根据自定义实体 ID、基础类型和活动资源包应用。 */
       readonly appearance?: EntityAppearanceDefinition;
     };
+  }
+
+  /** 自定义实体新生成时的属性初值，按完整列表预检后赋值。 */
+  export interface EntityInitialAttributeDefinition {
+    /** 有限 float，写原生 default[2]，保留原生 min/max。须处于该实例原默认范围内，按已有 modifier 预览实际范围和计算结果。 */
+    readonly base: number;
+    /** 可选初始 current[2]。有限且位于 modifier 后实际范围内。省略时使用新 base 和已有 modifier 的计算结果。 */
+    readonly current?: number;
   }
 
   export interface EntityAppearanceDefinition {
@@ -9123,7 +9178,7 @@ declare module "@mcpe/bridge" {
     readonly id: ItemIdentifier;
     /** 可选的显示名称。 */
     readonly name?: string;
-    /** 必填的效果属性对象；未知字段或字段值错误会在物化时返回 EFFECT_INVALID_DEFINITION。 */
+    /** 必填的效果属性对象。登记时校验结构和数值，并要求原生属性已存在或自定义属性定义已登记；物化时要求实际原生 Attribute 已存在。字段错误返回 EFFECT_INVALID_DEFINITION，缺属性返回 EFFECT_ATTRIBUTE_NOT_FOUND。 */
     readonly data: EffectDefinitionData;
   }
 
@@ -9137,8 +9192,40 @@ declare module "@mcpe/bridge" {
     readonly icon?: number | string;
     /** 持续时间系数，必须为可转换成有限 float 且大于 0 的数值；缺省时 harmful 效果为 0.5，其他效果为 1。 */
     readonly durationModifier?: number;
-    /** 效果施加时使用的属性修改器；attribute 必须是原版 Attribute 注册名。 */
+    /** 效果施加时使用的属性修改器，接受实际原生 Attribute 名称或预先登记的自定义属性资源 ID。 */
     readonly modifiers?: readonly EffectAttributeModifierDefinition[];
+    /** 原生属性 buff 列表。每项 ID 在此效果内唯一，数量不另设上限。 */
+    readonly buffs?: readonly EffectAttributeBuffDefinition[];
+    /** 默认 false。true 要求至少一个 instant buff，且无 temporal buff/modifiers。应用后立即结算属性，不保留 ActiveEffects 项；持续时间参数保留原调用范围。 */
+    readonly instantaneous?: boolean;
+  }
+
+  /** 原生 AttributeBuffType 的公开有效值。名字沿引擎枚举，生命 delegate 的行为由下方说明决定。 */
+  export type EffectAttributeBuffType = "health" | "hunger" | "saturation" | "poison" | "regeneration"
+    | "absorption" | "fatalPoison" | "damageBoost" | "healBoost";
+
+  export type EffectValueAmplifierDefinition =
+    /** 替代 baseAmount，实际数量为 (amplifier + 1) * multiplier；沿原生 MultiplyValueAmplifier 忽略 splash scale。 */
+    { readonly kind: "multiply"; readonly multiplier: number }
+    /** 替代 baseAmount，实际数量为 multiplier * floor(ldexp(float(baseValue), amplifier) * scale + 0.5)。baseValue 为 int32，multiplier 为有限 float。 */
+    | { readonly kind: "shifted"; readonly baseValue: number; readonly multiplier: number };
+
+  /** 由实际 InstantaneousAttributeBuff 或 TemporalAttributeBuff 执行。operand 固定为当前值 2。 */
+  export interface EffectAttributeBuffDefinition {
+    /** 此效果内唯一的非空小写本地 ID，仅含 a-z、0-9、_、-、.。引擎按效果资源 ID 与本地 ID 保留独立身份，避免与原生或其他效果串用。 */
+    readonly id: string;
+    /** 已存在的原生属性名，例如 generic.health，或预先注册的命名空间属性 ID。物化时必须存在该原生 Attribute，目标未附加该属性时沿原生逻辑跳过。 */
+    readonly attribute: string;
+    /** instant 在效果每次真实应用时立即执行；temporal 持续到该效果实际 duration，并在更新时先移除旧 buff 再安装合并后的新值。 */
+    readonly mode: "instant" | "temporal";
+    /** 原生类型。对生命属性，health 的减少走饥饿伤害，poison 走治疗且亡灵反转，regeneration/absorption 走魔法伤害且 regeneration 对亡灵反转，fatalPoison 走凋零伤害，damageBoost 走保留至少 1 生命的魔法伤害，healBoost 按增减走治疗/魔法伤害。hunger/saturation 不附加生命专有回调。其他属性由其原生 delegate 决定。 */
+    readonly buffType: EffectAttributeBuffType;
+    /** 有限且可表示为 float 的正/负数量。instant 默认直接使用此值；temporal 无 durationAmplifier 时每次实际属性 tick 使用 baseAmount / 实际效果 duration；有周期配置时每次触发使用 baseAmount。 */
+    readonly baseAmount: number;
+    /** 可选原生数值 amplifier，提供时按该公式替代 baseAmount。实际等级与 splash scale 均在应用前执行有限值预检，溢出拒绝。 */
+    readonly valueAmplifier?: EffectValueAmplifierDefinition;
+    /** 仅 temporal 可用。baseTickInterval 为 1..2147483647 整数，间隔为 max(1, floor(baseTickInterval / 2^amplifier))。buff 从 lifeTimer=-1 开始，属性 tick 先递增，再在 (duration-lifeTimer) % interval == 0 时触发。省略时每个属性 tick 执行。 */
+    readonly durationAmplifier?: { readonly kind: "shifted"; readonly baseTickInterval: number };
   }
 
   /** 已物化 MobEffect 的游戏线程只读快照。返回 JSON 值副本，不暴露或修改运行时对象。 */
@@ -9163,6 +9250,8 @@ declare module "@mcpe/bridge" {
     readonly disabled: boolean;
     /** 已注册属性修改器的值快照。 */
     readonly modifiers: readonly EffectAttributeModifierSnapshot[];
+    /** 实际原生 buff 模板的值副本，保留定义顺序；无 buff 时返回空数组。 */
+    readonly buffs: readonly EffectAttributeBuffSnapshot[];
     /** 观察到该快照的一端。 */
     readonly observedOn: RuntimeSide;
     /** 当前运行时是否为权威端。 */
@@ -9173,9 +9262,40 @@ declare module "@mcpe/bridge" {
     readonly revision: number;
   }
 
+  /** 已存在的原生 amplifier 参数副本。native 表示存在其他原生实现，其参数没有公开读取接口。 */
+  export type EffectAmplifierSnapshot =
+    { readonly kind: "multiply"; readonly multiplier: number | null }
+    | { readonly kind: "shifted"; readonly baseValue: number; readonly multiplier: number | null }
+    | { readonly kind: "shifted"; readonly baseTickInterval: number }
+    | { readonly kind: "native" };
+
+  /** 已物化 MobEffect 的原生 buff 模板。实际持续时间由应用请求决定。 */
+  export interface EffectAttributeBuffSnapshot {
+    /** 原生运行期 buff ID，与注册输入的效果内字符串 ID 分别表示。 */
+    readonly numericId: number;
+    /** 实际原生 Attribute 名称或自定义命名空间 ID。 */
+    readonly attribute: string;
+    /** 模板的原生类型，瞬时施加入口仍沿原语将模板转换为即时 buff。 */
+    readonly mode: "instant" | "temporal";
+    /** 引擎有效枚举名。原生 invalid 或其他未知数值返回 null，具体值保留在 nativeBuffType。 */
+    readonly buffType: EffectAttributeBuffType | null;
+    /** 原生 AttributeBuffType 整数值。 */
+    readonly nativeBuffType: number;
+    /** 原生操作数槽位，0 为最小值、1 为最大值、2 为当前值。 */
+    readonly operand: number;
+    /** 未经 value amplifier 放大的基础数量。temporal 取原始总量，非有限值返回 null。 */
+    readonly baseAmount: number | null;
+    /** 原生模板是否参与属性 buff 存档。 */
+    readonly serializable: boolean;
+    /** 实际使用的数量 amplifier，优先模板自身，缺省读取效果全局值；没有时为 null。参数中的非有限数值返回 null。 */
+    readonly valueAmplifier: EffectAmplifierSnapshot | null;
+    /** temporal 实际使用的周期 amplifier，同样优先模板自身再读效果全局值。instant 或没有周期 amplifier 时为 null。 */
+    readonly durationAmplifier: EffectAmplifierSnapshot | null;
+  }
+
   /** 已物化 MobEffect 属性修改器的只读快照。 */
   export interface EffectAttributeModifierSnapshot {
-    /** 原版 Attribute 注册名称。 */
+    /** 实际原生 Attribute 名称或已注册的自定义属性资源 ID。 */
     readonly attribute: string;
     /** 修改量。 */
     readonly amount: number;
@@ -9189,7 +9309,7 @@ declare module "@mcpe/bridge" {
 
   /** 状态效果的原生属性修改器。 */
   export interface EffectAttributeModifierDefinition {
-    /** 原版 Attribute 注册名称。 */
+    /** 实际原生 Attribute 名称或预先登记的自定义属性资源 ID，物化时要求对应原生 Attribute 已存在。 */
     readonly attribute: string;
     /** 有限数值且须可转换成有限 float。 */
     readonly amount: number;
@@ -12223,13 +12343,13 @@ declare module "@mcpe/bridge" {
     /** @param showParticles 是否显示效果粒子。 */
     /** @param options 普通宿主写请求入队后不支持取消或超时中断。 */
     /** before 保存 previous 效果并复核原玩家/区块、定义、变更代数与实际 tick，服务端合并后预检属性，客户端仅更新本地效果副本。 */
-    addEffect(effectId: EffectIdentifier, durationTicks: number, amplifier: number, showParticles: boolean, options?: RequestOptions): Promise<PlayerMutationResult>;
+    addEffect(effectId: EffectIdentifier, durationTicks: number, amplifier: number, showParticles: boolean, options?: RequestOptions): Promise<PlayerEffectMutationResult>;
     /** 移除该玩家的指定状态效果。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
     /** @param effectId 原版效果整数 ID，或已注册动态效果资源 ID。 */
     /** @param options 普通宿主写请求入队后不支持取消或超时中断。 */
     /** 复核原玩家/区块、定义、效果代数和实际 tick，允许自然到期；服务端预检属性移除，客户端保留本地副本行为。 */
-    removeEffect(effectId: EffectIdentifier, options?: RequestOptions): Promise<PlayerMutationResult>;
+    removeEffect(effectId: EffectIdentifier, options?: RequestOptions): Promise<PlayerEffectMutationResult>;
     /** 设置该玩家的六项公开能力标志。flying 为 true 时 mayfly 必须为 true。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
     /** @param abilities flying、mayfly、invulnerable、instabuild、noclip、lightning 六个布尔值。 */
