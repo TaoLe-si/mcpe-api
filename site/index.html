@@ -23,7 +23,7 @@
 
         <label class="search-box" for="api-search">
           <span>搜索函数</span>
-          <input id="api-search" type="search" placeholder="名称、类别、说明" autocomplete="off">
+          <input id="api-search" type="search" placeholder="名称、分类、说明、侧别、状态" autocomplete="off">
           <kbd>/</kbd>
         </label>
 
@@ -32,16 +32,22 @@
           <button class="category-link is-active" type="button" data-category="all">全部函数</button>
           <button class="category-link" type="button" data-category="events">事件</button>
           <button class="category-link" type="button" data-category="game">游戏世界</button>
+          <button class="category-link" type="button" data-category="commands">指令</button>
+          <button class="category-link" type="button" data-category="registry">注册</button>
+          <button class="category-link" type="button" data-category="ui">界面</button>
+          <button class="category-link" type="button" data-category="math">计算</button>
           <button class="category-link" type="button" data-category="java">Java</button>
           <button class="category-link" type="button" data-category="android">Android</button>
           <button class="category-link" type="button" data-category="native">Native</button>
           <button class="category-link" type="button" data-category="render">渲染</button>
           <button class="category-link" type="button" data-category="storage">存储</button>
+          <button class="category-link" type="button" data-category="oop">面向对象</button>
+          <button class="category-link" type="button" data-category="runtime">运行时</button>
         </nav>
 
         <div class="sidebar-footer">
           <span class="status-dot" aria-hidden="true"></span>
-          <span>接口草案 0.1</span>
+          <span>接口草案 0.2</span>
         </div>
       </aside>
 
@@ -59,7 +65,7 @@
         </header>
 
         <section class="intro" aria-labelledby="page-title">
-          <div class="eyebrow"><span class="eyebrow-mark"></span> JAVASCRIPT MOD API <span class="version-tag">0.1 DRAFT</span></div>
+          <div class="eyebrow"><span class="eyebrow-mark"></span> JAVASCRIPT MOD API <span class="version-tag">0.2 DRAFT</span></div>
           <h1 id="page-title">MCPE Mod API</h1>
           <p class="intro-copy">
             一套面向 Node.js 脚本的统一接口，用于访问游戏事件、Java 与 Android API、Native 模组、渲染和模组存储。
@@ -70,9 +76,11 @@
           </div>
           <div class="contract-strip" aria-label="运行契约">
             <div><span class="contract-label">运行时</span><strong>Node.js · CommonJS</strong></div>
+            <div><span class="contract-label">最低系统版本</span><strong>Android API 24</strong></div>
             <div><span class="contract-label">脚本回调</span><strong>Node 线程串行</strong></div>
             <div><span class="contract-label">跨线程调用</span><strong>队列 + Promise</strong></div>
             <div><span class="contract-label">Native ABI</span><strong>mcpe.native.v1</strong></div>
+            <div><span class="contract-label">事件阶段</span><strong>before / after</strong></div>
           </div>
         </section>
 
@@ -82,7 +90,30 @@
               <div class="section-kicker">REFERENCE</div>
               <h2 id="functions-title">函数表</h2>
             </div>
-            <p id="result-count" class="result-count" aria-live="polite"></p>
+            <div class="reference-tools">
+              <label class="filter-control">
+                <span>适用端</span>
+                <select id="side-filter">
+                  <option value="all">全部</option>
+                  <option value="both">两端</option>
+                  <option value="server">仅服务端</option>
+                  <option value="client">仅客户端</option>
+                  <option value="manifest">按清单限制</option>
+                  <option value="inherited">继承底层 API</option>
+                  <option value="mixed">按方法限制</option>
+                </select>
+              </label>
+              <label class="filter-control">
+                <span>状态</span>
+                <select id="status-filter">
+                  <option value="all">全部</option>
+                  <option value="ready">已接入契约</option>
+                  <option value="partial">部分接入</option>
+                  <option value="planned">planned</option>
+                </select>
+              </label>
+              <p id="result-count" class="result-count" aria-live="polite"></p>
+            </div>
           </div>
 
           <div class="api-browser">
@@ -121,17 +152,25 @@
             </div>
             <div class="thread-item">
               <span class="thread-index">03</span>
-              <div><h3>UI 和渲染线程由宿主调度</h3><p>Java UI 调用进入 Android 主线程，渲染请求进入渲染队列，JS 闭包不会在线程间执行。</p></div>
+              <div><h3>平台 UI 与渲染保持线程边界</h3><p>已接入的 Android UI 调用投递到主线程。游戏内 UI 和 Render 适配器仍待接入，Java、Render 与游戏线程都不会直接执行 JS 闭包。</p></div>
             </div>
             <div class="thread-item">
               <span class="thread-index">04</span>
-              <div><h3>卸载会取消在途任务</h3><p>每项请求带有模组和世界代号。卸载或切换世界后，迟到结果会被丢弃并以 AbortError 结束。</p></div>
+              <div><h3>生命周期清理在途任务</h3><p>每项请求带有模组和世界代号。卸载或世界关闭后，迟到结果会被丢弃并以对应生命周期错误结束。普通宿主调用当前不读取 signal 或 timeoutMs 中止已提交操作。</p></div>
+            </div>
+            <div class="thread-item">
+              <span class="thread-index">05</span>
+              <div><h3>事件挂点按动作明确开放</h3><p>已覆盖部分模组写入及服务端聊天、挖掘、点击方块和实体交互动作。对应动作支持 before 取消与 after 结果观察，尚未接入的路径不触发事件。</p></div>
+            </div>
+            <div class="thread-item">
+              <span class="thread-index">06</span>
+              <div><h3>服务端与客户端明确分端</h3><p>execution.side 约束活动世界中的桥接调用。Runtime.side()、Runtime.connection() 和能力检查异步返回当前上下文。客户端本地接受不代表远程服务端权威提交。</p></div>
             </div>
           </div>
         </section>
 
         <footer class="footer">
-          <span>MCPE Mod Host · API 0.1 Draft</span>
+          <span>MCPE Mod Host · API 0.2 Draft</span>
           <a href="./mcpe-api.d.ts" download>TypeScript declarations</a>
         </footer>
       </main>

@@ -11,6 +11,13 @@ declare module "@mcpe/mod-manifest" {
     | "resource_pack";
   export type LibraryKind = "js" | "dex" | "native";
   export type LibraryScope = "private" | "shared";
+  /** 模组允许创建的宿主执行上下文。未声明时按 both 兼容处理。 */
+  export type ExecutionSide = "server" | "client" | "both";
+
+  /** 模组执行范围声明。side 只描述允许加载的上下文，不代表当前实例。 */
+  export interface ExecutionDeclaration {
+    readonly side?: ExecutionSide;
+  }
 
   export interface ModManifest {
     readonly schema: 1;
@@ -18,11 +25,19 @@ declare module "@mcpe/mod-manifest" {
     readonly name: string;
     readonly version: string;
     readonly engine: EngineRequirement;
+    /** 模组可以在服务端、客户端或两端加载。默认值为 both。 */
+    readonly execution?: ExecutionDeclaration;
+    /**
+     * 旧版宿主兼容字段。首选使用 execution.side。
+     * 同时提供两个字段时，二者必须相同，否则清单拒绝加载。
+     */
+    readonly executionSide?: ExecutionSide;
     readonly dependencies?: Readonly<Record<ModId, SemVerRange>>;
     readonly optionalDependencies?: Readonly<Record<ModId, SemVerRange>>;
     readonly load?: LoadOrder;
     readonly permissions?: readonly string[];
     readonly libraries?: readonly LibraryDeclaration[];
+    readonly libraryDependencies?: readonly LibraryDependency[];
     readonly modules: readonly ModuleDeclaration[];
   }
 
@@ -40,13 +55,22 @@ declare module "@mcpe/mod-manifest" {
 
   export interface LibraryDeclaration {
     readonly id: LibraryId;
-    readonly version: SemVerRange;
+    readonly version: string;
     readonly kind: LibraryKind;
     readonly scope: LibraryScope;
+    /** JS 库入口或 Dex 库文件的包内相对路径。可用的 js/dex 库必须提供此路径。 */
     readonly entry?: string;
     readonly abi?: "mcpe.native.v1" | "mcpe.java.v1";
     readonly soname?: string;
     readonly libraries?: Partial<Record<AndroidAbi, string>>;
+  }
+
+  export interface LibraryDependency {
+    /** JS 库使用 require("@mcpe/lib/" + id)，Dex 库使用 Java.library(id)。 */
+    readonly id: LibraryId;
+    readonly version: SemVerRange;
+    readonly kind: LibraryKind;
+    readonly optional?: boolean;
   }
 
   export type ModuleDeclaration =
@@ -92,19 +116,23 @@ declare module "@mcpe/mod-manifest" {
     };
     readonly root: string;
     readonly packages: Readonly<Record<string, LockedPackage>>;
-    readonly libraries: Readonly<Record<LibraryId, LockedLibrary>>;
+    readonly libraries: Readonly<Record<LibraryLockKey, LockedLibrary>>;
   }
+
+  export type LibraryLockKey = string;
 
   export interface LockedPackage {
     readonly id: ModId;
     readonly version: string;
     readonly source: "local" | "registry";
     readonly dependencies: Readonly<Record<ModId, string>>;
+    readonly libraryDependencies?: Readonly<Record<LibraryId, LibraryLockKey>>;
   }
 
   export interface LockedLibrary {
     readonly id: LibraryId;
     readonly version: string;
+    readonly provider: string;
     readonly kind: LibraryKind;
     readonly scope: LibraryScope;
     readonly abi?: string;
