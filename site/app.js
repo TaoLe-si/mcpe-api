@@ -10265,6 +10265,23 @@ apiEntries.push(
   }
 );
 
+apiEntries.push({
+  id: "Game.registry.registerBlock.connectedParts",
+  name: "Game.registry.registerBlock · 条件连接几何",
+  category: "registry",
+  signature: "Game.registry.registerBlock({ ..., shape: { parts: [...] } })",
+  side: "server",
+  permission: "registry.block",
+  status: "implemented",
+  description: "条件片段按当前 aux 与六向邻格追加盒体。neighbors 采用 AND，每个 blocks 名单采用 OR。sameBlock 与 blocks 择一，sameAux 可要求辅助值一致，match none 表示反向匹配。any/none 对未加载邻格均不匹配。loaded/unloaded 仅判断该邻格是否可读取，只接受 offset 和 match。所有条件在原生区域读取，不写回方块状态。when.context 可区分 world 与 inventory，省略时通用。逐用途省略表示不增加该用途盒体。",
+  params: ["definition.shape.parts 中每项包含可选 when 与至少一种 visualBoxes、collisionBoxes、selectionBoxes、occlusionBoxes。stateMask/stateValue 须同时提供。offset 只允许六个单位轴向。"],
+  returns: "Promise<RegistryResult>",
+  thread: "启动登记 → 游戏线程物化 → 游戏或渲染线程区域读取",
+  async: "异步登记，原生几何查询同步读取当前视图",
+  errors: "BLOCK_CONNECTED_SHAPE_INVALID 表示条件或盒体无效，BLOCK_CONNECTED_TARGET_NOT_FOUND 表示目标方块不存在。",
+  example: 'await Game.registry.registerBlock({\n  id: "example:connector", name: "连接器", texture: "stone", hardness: 1, explosionResistance: 2,\n  shape: {\n    boxes: [{ min: {x: 0.25, y: 0.25, z: 0.25}, max: {x: 0.75, y: 0.75, z: 0.75} }],\n    parts: [{ when: { neighbors: [{ offset: {x: 1, y: 0, z: 0}, sameBlock: true }] },\n      visualBoxes: [{ min: {x: 0.75, y: 0.25, z: 0.25}, max: {x: 1, y: 0.75, z: 0.75} }] }]\n  }\n});'
+});
+
 apiEntries.push(
   {
     id: "Game.ui.openScreen",

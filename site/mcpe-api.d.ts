@@ -9816,7 +9816,53 @@ declare module "@mcpe/bridge" {
     readonly triangles?: readonly BlockTriangle[];
     /** 按方块 aux 位掩码选择的几何变体。变体按最具体匹配优先。面级遮挡和完整不透明渲染判定使用 aux 变换后的 occlusionBoxes；上下文支撑与整格遮挡查询使用当前 aux 变换后的碰撞/遮挡盒并集，覆盖范围限定为当前单位方块；全局静态 solidity/lightBlock、BlockType 属性及依赖静态 solidity 的 AO 路径仍由基础 shape 派生。 */
     readonly variants?: readonly BlockGeometryVariant[];
+    /** 按当前 aux 和六向邻格条件追加的几何片段。游戏与渲染线程直接读取各自原生视图，条件不会写回方块 aux。 */
+    readonly parts?: readonly BlockConnectedPart[];
     /** 用于邻接面遮挡判断的盒子列表。省略时继承 boxes，显式传空数组表示不遮挡邻接面。并集覆盖完整方块时派生 isSolid、光照遮挡和完整不透明/AO 状态。 */
+    readonly occlusionBoxes?: readonly BlockBox[];
+  }
+
+  /** 一个邻格可匹配的命名空间方块与可选辅助值。 */
+  export interface BlockConnectedMatch {
+    /** 原版或已注册的自定义方块 ID。宿主在所有方块登记后解析引用。 */
+    readonly id: BlockIdentifier;
+    /** 可选的精确 aux 值，整数 0..255。省略时接受该方块的任意 aux。 */
+    readonly aux?: number;
+  }
+
+  /** 六向邻格条件。any/none 要求 blocks 与 sameBlock 择一。loaded/unloaded 只接受 offset 与 match。 */
+  export interface BlockConnectedNeighbor {
+    /** 相对当前方块的世界轴偏移，只允许六个单位方向，不随几何旋转。 */
+    readonly offset: Vec3i;
+    /** 匹配名单，非空，名单内各项采用 OR。 */
+    readonly blocks?: readonly BlockConnectedMatch[];
+    /** true 时要求邻格与当前方块具有相同运行时 ID。与 blocks 互斥。 */
+    readonly sameBlock?: true;
+    /** 可选，true 时额外要求邻格 aux 与当前 aux 一致。 */
+    readonly sameAux?: boolean;
+    /** any 为符合上述条件，none 为不符合，默认 any。未加载邻格均不匹配。loaded/unloaded 专门判断邻格可读取性，不可同时提供 blocks、sameBlock 或 sameAux。 */
+    readonly match?: "any" | "none" | "loaded" | "unloaded";
+  }
+
+  /** 满足条件时向各用途追加盒体。未提供的用途不追加，现有基础几何保留。 */
+  export interface BlockConnectedPart {
+    readonly when?: {
+      /** world 仅有世界区域时匹配，inventory 仅物品/背包预览时匹配。省略时不限制用途上下文。 */
+      readonly context?: "world" | "inventory";
+      /** 当前方块 aux 的匹配掩码，0..255。与 stateValue 同时提供。 */
+      readonly stateMask?: number;
+      /** 当前 aux 与 stateMask 相与后的目标值，0..255，不能设置掩码以外的位。 */
+      readonly stateValue?: number;
+      /** 邻格条件列表，所有条件采用 AND。省略或空列表只检查当前 aux。 */
+      readonly neighbors?: readonly BlockConnectedNeighbor[];
+    };
+    /** 追加可视盒，可使用已有 BlockBox.textures 为每个面选择图集键。 */
+    readonly visualBoxes?: readonly BlockBox[];
+    /** 追加实体与移动碰撞盒。 */
+    readonly collisionBoxes?: readonly BlockBox[];
+    /** 追加选取与挖掘射线盒。 */
+    readonly selectionBoxes?: readonly BlockBox[];
+    /** 追加面级遮挡盒。 */
     readonly occlusionBoxes?: readonly BlockBox[];
   }
 
