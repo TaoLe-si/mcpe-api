@@ -374,6 +374,10 @@ declare module "@mcpe/bridge" {
     "entity.fallingBlock.set.after": EntityFallingBlockSetAfterPayload;
     /** 同一方块 aux 状态修改前的权威可取消 gate。 */
     "world.blockData.set.before": WorldBlockDataSetBeforePayload;
+    /** 服务端流体写入前，可取消，最多等待 20 游戏 tick。 */
+    "world.fluid.set.before": WorldFluidSetBeforePayload;
+    /** 服务端流体写入结算，报告目标格实际结果。 */
+    "world.fluid.set.after": WorldFluidSetAfterPayload;
     /** aux 状态写入结算，包含原生回调后的实际当前值。 */
     "world.blockData.set.after": WorldBlockDataSetAfterPayload;
     /** 方块 extraData 写入的异步 before gate。 */
@@ -5100,6 +5104,87 @@ declare module "@mcpe/bridge" {
     readonly authoritative?: boolean;
   }
 
+  /** 写入一个流体格。id 使用原版或已物化自定义流体的规范资源 ID。 */
+  export interface FluidDescriptor {
+    /** minecraft:water、minecraft:lava 或 registerFluid 登记的规范 ID。自定义流动方块的 .flowing ID 由 phase 选择。 */
+    readonly id: ItemIdentifier;
+    /** 原生流体 aux，0..15 的整数，省略为 0。0 为源，8..15 为下落状态。 */
+    readonly data?: number;
+    /** 省略为 flowing。still 仍会响应原生邻居变化并转为 flowing。 */
+    readonly phase?: "flowing" | "still";
+  }
+
+  /** 游戏线程读取的实际流体值副本。历史方块 aux 可超过可写入的 0..15 范围，读取保持原值。 */
+  export interface FluidState {
+    /** flowing/still 方块对共享的规范流体 ID。 */
+    readonly id: ItemIdentifier;
+    /** 当前实际方块资源 ID，例如 minecraft:flowing_water 或 example:oil.flowing。 */
+    readonly blockId: ItemIdentifier;
+    readonly phase: "flowing" | "still";
+    /** 当前原始 aux，0..255。 */
+    readonly data: number;
+    /** LiquidBlock::getDepth 返回值，等于当前位置的原始 data。 */
+    readonly depth: number;
+    /** 原生渲染深度，data 大于 7 时为 0。 */
+    readonly renderedDepth: number;
+    /** 当前 data 是否为 0，与静态或流动相位分别判断。 */
+    readonly source: boolean;
+    /** 当前 data 是否大于等于 8。 */
+    readonly falling: boolean;
+    readonly materialProfile: "water" | "lava";
+    /** 原生在当前维度采用的 tick 延迟。still 相位也返回其转流后采用的延迟。 */
+    readonly tickDelay: number;
+  }
+
+  export interface WorldFluidSetBeforePayload {
+    readonly worldId: WorldId;
+    readonly sourceModId: ModId;
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3i;
+    /** 已补齐 data 和 phase 的请求。null 表示只清除当前流体，非流体格保持原状。 */
+    readonly fluid: Required<FluidDescriptor> | null;
+    readonly previousBlock: BlockState;
+    readonly previous: FluidState | null;
+    /** 目标方块实体的实例与类型摘要。完整 NBT 只保留在宿主门禁状态中。 */
+    readonly blockEntityId: string | null;
+    readonly blockEntityType: string | null;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface WorldFluidSetAfterPayload extends WorldFluidSetBeforePayload {
+    readonly accepted: boolean;
+    /** 目标方块、流体或 BE 资料是否留下变化。写后无法可靠读取目标或解释流体资料时为 null。 */
+    readonly changed: boolean | null;
+    /** 是否进入原生 setter。进入后即使失败，也可能已产生方块或邻居副作用。 */
+    readonly writeInvoked: boolean;
+    /** 提交后重新读取的方块。无法重读时为 null。 */
+    readonly currentBlock: BlockState | null;
+    /** 提交后目标实际流体。凝固、已清除或流体定义无法解释时为 null，可结合 currentBlock 和 reason 判断。 */
+    readonly current: FluidState | null;
+    readonly reason?: string;
+  }
+
+  /** 流体写入成功结算。原生凝固和邻居回调可使 current 与请求不同。 */
+  export interface FluidMutationResult {
+    readonly accepted: true;
+    readonly worldId: WorldId;
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3i;
+    readonly previousBlock: BlockState;
+    readonly currentBlock: BlockState;
+    readonly previous: FluidState | null;
+    readonly current: FluidState | null;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    /** 宿主请求序列号。 */
+    readonly revision: number;
+    readonly gated: true;
+  }
+
   /** 当前格的方块状态与用于延迟写入复核的实例标识，不包含方块实体内容。 */
   export interface BlockDataState extends BlockState {
     readonly chunkInstanceId: string;
@@ -5818,6 +5903,24 @@ declare module "@mcpe/bridge" {
     /** @param position 整数方块坐标，x/z ±30000000、y 0..127。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getBlockExtraData(worldId: WorldId, dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<number>;
+    /** 读取当前格的真实流体身份、相位和深度，普通方块或空气返回 null。 */
+    /** @side both。需要 world.read；游戏线程返回值副本，维度必须已创建，目标区块必须已完成加载。 */
+    /** @param worldId 当前连接的目标世界标识。 */
+    /** @param dimensionId 已创建的 overworld、nether 或自定义命名空间维度。 */
+    /** @param position 整数方块坐标，x/z ±30000000、y 0..127。 */
+    /** @param options 请求选项；signal/timeoutMs 不取消已入队宿主请求。 */
+    /** @throws BLOCK_NOT_FOUND 当前方块定义缺失；FLUID_DEFINITION_MISMATCH 原生流体身份或相位无法解释；FLUID_STATE_CAPTURE_FAILED 原生状态读取抛错。 */
+    getFluid(worldId: WorldId, dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<FluidState | null>;
+    /** 通过原生方块替换放置流体，可覆盖普通方块和资料已解析的方块实体。null 只清除流体，普通方块为空操作。 */
+    /** @side server。需要 world.write。world.fluid.set.before 可取消，最多等待 20 游戏 tick。实际替换前重验完整 BE 资料和直接依赖；空操作仍核对目标身份、方块与定义。 */
+    /** 相位切换、凝固和后续流动沿原生物理执行。结果只报告目标格，原生异常及邻居副作用不承诺回滚。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param dimensionId 已创建的原版或自定义维度。 */
+    /** @param position 整数方块坐标，x/z ±30000000、y 0..127，目标区块须已加载且可写；实际替换还要求直接依赖区块可用。 */
+    /** @param fluid 规范流体 ID 与可选 data 0..15、phase；默认 0/flowing。null 仅清除当前流体。 */
+    /** @param options 请求选项；signal/timeoutMs 不取消已入队写入，取消由 before 事件处理。 */
+    /** @throws FLUID_STATE_CHANGED 等待期间资料或直接依赖改变；BLOCK_ENTITY_DATA_UNRESOLVED 拒绝覆盖未解析库存、物品或自定义 BE 资料；BLOCK_ENTITY_SAVE_FAILED 或 BLOCK_ENTITY_NBT_ENCODE_FAILED 拒绝无法完整保存的目标。 */
+    setFluid(worldId: WorldId, dimensionId: DimensionId, position: Vec3i, fluid: FluidDescriptor | null, options?: RequestOptions): Promise<FluidMutationResult>;
     /** 修改当前位置方块的 aux 状态，沿原生同 ID 写入保留现有方块实体与其内容，触发更新通知。相同 aux 成功返回 changed=false。 */
     /** @side server。需要 world.write。before 最多等待 20 游戏 tick，复核区块、方块/定义、旧 aux 与方块实体实例。 */
     /** @param worldId 当前连接的世界标识。 */
@@ -11443,6 +11546,20 @@ declare module "@mcpe/bridge" {
     /** @param position 目标位置，具体整数或小数及高度边界见本方法说明。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getBlockExtraData(dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<number>;
+    /** 读取真实流体状态，普通方块或空气返回 null。 */
+    /** @side both。需要 world.read，目标维度与区块须已完成加载。 */
+    /** @param dimensionId 已创建的原版或自定义命名空间维度。 */
+    /** @param position 整数方块坐标，x/z ±30000000、y 0..127。 */
+    /** @param options 请求选项，不取消已入队宿主请求。 */
+    /** @throws BLOCK_NOT_FOUND 当前方块定义缺失；FLUID_DEFINITION_MISMATCH 流体身份或相位无效。 */
+    getFluid(dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<FluidState | null>;
+    /** 放置规范流体，可覆盖普通方块和资料已解析的 BE。null 仅清除当前流体，结果重读原生回调后的目标格。 */
+    /** @side server。需要 world.write。world.fluid.set.before 可取消，20 游戏 tick 超时拒绝；未知资料拒绝覆盖。 */
+    /** @param dimensionId 已创建的原版或自定义命名空间维度。 */
+    /** @param position 整数方块坐标，x/z ±30000000、y 0..127，相关区块须已加载且可写。 */
+    /** @param fluid 规范流体描述或 null。data 为 0..15 整数，默认 0，phase 默认 flowing。 */
+    /** @param options 请求选项，不取消已入队操作。 */
+    setFluid(dimensionId: DimensionId, position: Vec3i, fluid: FluidDescriptor | null, options?: RequestOptions): Promise<FluidMutationResult>;
     /** 修改同一方块的 aux，保留当前方块实体与内容；结果 current 是原生回调后的真实状态，相同 aux 为成功空操作。 */
     /** @side server。需要 world.write，world.blockData.set.before 可取消，20 游戏 tick 超时。 */
     /** @param dimensionId 已创建的原版或自定义维度。 */

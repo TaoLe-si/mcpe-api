@@ -381,7 +381,98 @@ const userData: ItemUserData = {
 
 函数表按系统分组维护稳定类型契约。世界读取函数包含 `Game.world.getSeed(worldId)`，返回游戏线程复制的 `Level::getSeed()` 数值。
 
-`Game.registry.registerFluid` 的运行时定义要求 `data.materialProfile` 为 `water` 或 `lava`，`textures` 必须提供 `flowing` 与 `still`，`flow` 可配置 tickDelay、dropOff、infiniteSources 和 solidifiesWater。`solidifiesWater` 仅对 lava profile 生效，控制流动熔岩是否按原版路径固化相邻水或在向下遇水时生成石头；设为 false 时不会覆盖水。资源加载阶段会在 BlockGraphics/Item 初始化前创建 `<id>.flowing` 与 `<id>` 两个 namespaced 方块及对应 BlockItem，并为每个流体保存独立 identity，避免不同自定义流体仅因复用 Water/Lava 材质而互相混合。可选 `data.bucket` 会注册独立 namespaced 桶物品，支持 `id`、`name`、`icon` 三个字段。`id` 省略时默认为 `<fluidId>.bucket`，必须位于当前模组命名空间且不能与其他物品、方块或流体 ID 冲突；`name` 省略时默认为流体名称加 ` Bucket`；`icon` 省略时使用 Water/Lava profile 对应的原版水桶/岩浆桶图标，也可传图集键或活动资源包纹理路径。桶物品堆叠上限为 1，aux 使用 0。玩家与发射器都支持使用自定义桶放置流体，并使用空桶拾取 aux=0 的流体源；未声明 `bucket` 的流体不会被空桶拾取。兼容客户端和服务端必须加载一致的流体与桶定义，当前初始握手不会拒绝缺少流体模组的客户端。`Game.registry.materializeCustom("fluid")` 返回注册定义 JSON 快照；流体方块对和可选桶物品由资源加载流程另行物化。当前尚无专用世界流体查询 API。
+`Game.registry.registerFluid` 的运行时定义要求 `data.materialProfile` 为 `water` 或 `lava`，`textures` 必须提供 `flowing` 与 `still`，`flow` 可配置 tickDelay、dropOff、infiniteSources 和 solidifiesWater。`solidifiesWater` 仅对 lava profile 生效，控制流动熔岩是否按原版路径固化相邻水或在向下遇水时生成石头；设为 false 时不会覆盖水。资源加载阶段会在 BlockGraphics/Item 初始化前创建 `<id>.flowing` 与 `<id>` 两个 namespaced 方块及对应 BlockItem，并为每个流体保存独立 identity，避免不同自定义流体仅因复用 Water/Lava 材质而互相混合。可选 `data.bucket` 会注册独立 namespaced 桶物品，支持 `id`、`name`、`icon` 三个字段。`id` 省略时默认为 `<fluidId>.bucket`，必须位于当前模组命名空间且不能与其他物品、方块或流体 ID 冲突；`name` 省略时默认为流体名称加 ` Bucket`；`icon` 省略时使用 Water/Lava profile 对应的原版水桶/岩浆桶图标，也可传图集键或活动资源包纹理路径。桶物品堆叠上限为 1，aux 使用 0。玩家与发射器都支持使用自定义桶放置流体，并使用空桶拾取 aux=0 的流体源；未声明 `bucket` 的流体不会被空桶拾取。兼容客户端和服务端必须加载一致的流体与桶定义，当前初始握手不会拒绝缺少流体模组的客户端。`Game.registry.materializeCustom("fluid")` 返回注册定义 JSON 快照；流体方块对和可选桶物品由资源加载流程另行物化。世界中的实际流体可通过 Game.world.getFluid 和 World.getFluid 读取，服务端 setFluid 提供可取消的原生写入。
+
+
+自定义流体可以按以下最小目录安装到游戏用户数据目录的 `mods`。本例复用内置 terrain atlas 的水纹理。
+
+```text
+mods/
+  fluid-demo/
+    mod.json
+    main.js
+```
+
+`mod.json` 的必填部分是 schema、id、name、version、engine 和 modules。execution 为可选，默认 both。permissions 按调用声明，流体注册需要 registry.fluid，下面的查询和写入另需 world.read/world.write。
+
+```json
+{
+  "schema": 1,
+  "id": "fluid.demo",
+  "name": "清泉流体示例",
+  "version": "1.0.0",
+  "engine": { "api": "^1.0.0", "game": "0.15.10" },
+  "execution": { "side": "both" },
+  "permissions": ["registry.fluid", "world.read", "world.write"],
+  "modules": [
+    { "id": "main", "type": "js", "entry": "main.js" }
+  ]
+}
+```
+
+`main.js` 在初始化事件中完成登记。流体定义必填 id、data.materialProfile 和两项 textures，name、flow 与 bucket 均可省略。flow 内四项分别可选，本例显式写出 water profile 的默认值。bucket 为空对象时使用默认 ID、名称和图标，省略整个 bucket 则不创建桶。
+
+```js
+const { Game, Runtime, mcpe, events } = require("@mcpe/api");
+const fluidId = "fluid.demo:clear_water";
+
+events.on("engine.init", async () => {
+  await Game.registry.registerFluid({
+    id: fluidId,
+    name: "清泉",
+    data: {
+      materialProfile: "water",
+      textures: { flowing: "flowing_water", still: "still_water" },
+      flow: {
+        tickDelay: 5,
+        dropOff: 1,
+        infiniteSources: true,
+        solidifiesWater: false
+      },
+      bucket: {}
+    }
+  });
+});
+
+events.before("world.fluid.set.before", event => {
+  if (event.data.fluid?.id === fluidId && event.data.previousBlock.id !== "minecraft:air") {
+    event.cancel("示例只在空气格放置");
+  }
+  if (event.data.blockEntityId !== null) event.cancel("保留已有方块实体");
+});
+
+const demonstratedWorlds = new Set();
+events.on("world.stopping", event => { demonstratedWorlds.delete(event.worldId); });
+events.on("player.join", async event => {
+  if (await Runtime.side() !== "server" || demonstratedWorlds.has(event.worldId)) return;
+  demonstratedWorlds.add(event.worldId);
+  try {
+    const player = await Game.player.get(event.worldId, event.playerId);
+    if (!player) return;
+    const dimensionId = player.dimensionId;
+    const position = {
+      x: Math.floor(player.position.x) + 2,
+      y: Math.max(1, Math.min(126, Math.floor(player.position.y))),
+      z: Math.floor(player.position.z)
+    };
+    const world = mcpe.world(event.worldId);
+    const block = await world.getBlock(dimensionId, position);
+    if (!block || block.id !== "minecraft:air") {
+      console.log("玩家旁的示例位置已有方块，本世界跳过放置。");
+      return;
+    }
+    const previous = await Game.world.getFluid(event.worldId, dimensionId, position);
+    const result = await world.setFluid(dimensionId, position, {
+      id: fluidId, data: 0, phase: "flowing"
+    });
+    console.log(previous, result.currentBlock.id, result.current?.id, result.changed);
+  } catch (error) {
+    console.error("本世界流体示例未完成，区块或目标可能暂不可用。", error);
+  }
+});
+```
+
+示例每个世界只在首个玩家加入时尝试一次，放置发生在玩家旁的空气格，之后由原生物理继续传播。清除时可调用 `world.setFluid(dimensionId, position, null)`。多人连接的客户端与服务端须安装相同流体定义。
 
 方块和方块实体坐标必须同时携带显式 `dimensionId`。`Game.world.getBlock(worldId, dimensionId, position)`、`Game.blockEntity.get(worldId, dimensionId, position)`、`Game.blockEntity.set(worldId, dimensionId, position, data)` 与每条 `setBlock` 命令都要求这一参数。当前支持 `overworld` 和 `nether`，宿主会在游戏线程确认维度已经创建、目标区块已经加载，再访问方块或方块实体。维度不可用返回 `DIMENSION_NOT_FOUND`，区块未加载返回 `CHUNK_NOT_LOADED`，坐标越界返回 `BLOCK_POSITION_OUT_OF_RANGE`。这些方块接口的坐标范围为 x/z -30000000 到 30000000、y 0 到 127。方块实体快照包含 `worldId`、`dimensionId` 和整数坐标，写入目前仅支持 `isMovable` 布尔值及 `data` 有符号 32 位整数，读取快照中的 `data` 为 NBT JSON 值副本。
 
@@ -490,6 +581,32 @@ Game.world.updateNeighborsAt(worldId, dimensionId, position, options?) 与 World
 `Game.registry.registerBiome(definition)` 接受当前模组命名空间中的 ID，并把气候、颜色、积雪和地形字段物化为原生生物群系。`Game.world.getBiome` 返回 `biomeId` 命名空间字符串，`runtimeId` 是当前进程的诊断句柄。`World.setBiome(dimensionId, position, biomeId, options?)` 在服务端通过可取消事件修改已加载区块的 x/z 列，保存并同步生物群系与草色。普通地形生成继续使用原版分布。两端需要加载匹配的模组定义，独立专用服务端的模组启动入口尚待接入。
 
 `World.markChunkUnsaved(dimensionId, x, z, options?)` 在服务端按方块列定位区块。成功回执给出 `chunkPosition`，原生保存队列随后写盘。`Player.swapInventorySlots` 可在一次回调与复核后交换两个库存栈，保留原生物品对象和 NBT。`Player.setGlobalPermissions` 更改会话全局权限，远端玩家实际变化时由原生权限包同步。
+
+`Game.world.getFluid(worldId, dimensionId, position, options?)` 与 `World.getFluid(dimensionId, position, options?)` 需要 `world.read`，可在两侧读取当前格的实际流体，普通方块或空气返回 null。目标维度必须已创建，区块须已完成加载，读取允许只读区块。`FluidState.id` 是动态与静态方块共享的规范流体 ID，`blockId` 是当前实际方块 ID。`phase`、`data`、`depth`、`renderedDepth`、`source`、`falling`、`materialProfile` 与 `tickDelay` 均为原生值的副本。读接口保留已有方块的完整 0..255 aux，未知方块定义返回 `BLOCK_NOT_FOUND`。
+
+`Game.world.setFluid(worldId, dimensionId, position, fluid, options?)` 与 `World.setFluid(dimensionId, position, fluid, options?)` 是服务端 `world.write`。`fluid` 为 `{ id, data?, phase? }`，ID 接受 `minecraft:water`、`minecraft:lava` 或已登记并物化的自定义流体规范 ID。`data` 是 0..15 的整数，默认 0，`phase` 默认 `flowing`，也可选择 `still`。静态流体仍响应原生邻居更新并可能转为流动。传入 null 只清除当前流体，对普通方块为空操作。
+
+写入可以覆盖普通方块和资料已解析的方块实体，移除和掉落沿对应方块原生规则处理。未知库存、未知物品或尚未解析的自定义方块实体资料会拒绝覆盖。实际替换时，宿主在 `world.fluid.set.before` 前保存完整目标资料，最多等待 20 游戏 tick 后重新核对世界代数、目标方块与定义、区块、方块实体身份及其完整 NBT，以及直接凝固和六邻通知所依赖的格子。完整 NBT 留在宿主，事件只提供目标 BE 的 ID 与类型摘要。等待期间库存、状态或直接依赖自然变化也可能导致 `FLUID_STATE_CHANGED`。相同状态赋值或 null 清非流体格不替换原格，只复核目标身份、方块与定义，因此不会读取或覆盖该 BE 的未知内容。
+
+原生凝固与邻居回调可能在本次 setter 中继续修改世界，之后的传播按提交时的原生世界继续运行。`previousBlock/currentBlock` 和 `previous/current` 分别报告目标方块与流体，`changed` 表示目标格及 BE 资料是否留下变化，`writeInvoked` 表示是否进入原生 setter。水与熔岩接触后，成功结果的 `current` 可能为 null，`currentBlock` 给出实际固化方块。原方块经放置与即时凝固恢复到同值时，可以成功返回 `changed=false`、`writeInvoked=true`。异常后的 after 同样报告可观察结果，流体定义无法解释时保留可读 currentBlock，current/changed 为 null；完整状态捕获抛错时三者均为 null。不承诺回滚邻居、掉落或其他原生副作用。
+
+```ts
+events.before("world.fluid.set.before", event => {
+  if (event.data.blockEntityId !== null) event.cancel("保留目标方块实体");
+});
+events.after("world.fluid.set.after", event => {
+  console.log(event.data.accepted, event.data.currentBlock?.id, event.data.current?.id);
+});
+
+if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");
+const world = await mcpe.runtime.currentWorld();
+if (!world) throw new Error("WORLD_NOT_CONNECTED");
+const position = { x: 8, y: 64, z: 8 };
+const written = await world.setFluid("overworld", position, {
+  id: "minecraft:water", data: 0, phase: "flowing"
+});
+console.log(written.currentBlock.id, written.current?.source, written.writeInvoked);
+```
 
 ```js
 const result = await mcpe.world(connection.worldId).updateNeighborsAt(
@@ -687,7 +804,7 @@ events.on("engine.init", async () => {
 
 - `Game.registry.registerRecipe` 已物化 `shaped`、`shapeless` 3×3 工作台配方与 `smelting` 熔炉配方。注册阶段严格检查结构和字段，不接受未知字段或 `userData`。原料与产物物品引用在所有 Item 定义物化后解析。缺失物品返回 `RECIPE_ITEM_NOT_FOUND` 并导致该批配方物化失败、中止开世界。产物数量必须为 1..255 且不超过物品 `maxStackSize`，每个工作台格和每条熔炉配方输入固定消耗一件。配方物化发生在原版 `Recipes::init()` 之后，工作台和熔炉配方由服务端通过 `CraftingDataPacket` 同步给兼容客户端。熔炉输入先按精确 item ID+aux 查找，再查 aux=-1 通配项，最后沿用原版 ID 配方。每次本地服务器开世界都会重建原版和模组熔炉配方表。协商客户端的经典背包 2×2 与活动工作台 3×3 静态配方由服务端复核真实食材、产物和完整库存后提交，工作台会话绑定玩家、维度、区块和容器代数。专用 `ServerInstance` 在异步初始化完成后物化内容并创建世界。
 - `Game.registry.list(kind?)` 在 server side 通过 `registry.read` 异步读取当前模组可见的注册定义副本，返回 `{ ok, kind?, revision, entries }`。传入类型名时筛选该类型，省略时返回全部类型。`entries` 中每项包含 `kind`、`id`、`owner`、定义修订号和 `definition` JSON 副本。它不会创建尚未接入的原生内容行为。
-- `Game.registry.materializeCustom(kind)` 在 server side 通过 `registry.read` 冻结整个注册表并返回自定义类型定义快照 `{ ok: true, kind, frozen: true, revision, entries }`。`block`、`item`、`entity`、`enchantment` 和 `effect` 等内置类型会被拒绝，`fluid` 可作为注册定义 JSON 快照返回。对已注册流体的动态/静态方块对及可选桶物品由资源加载阶段另行创建，materializeCustom 本身不负责触发该流程；当前仍无专用世界流体查询 API。成功后任何类型都不能继续写入，因此必须在全部注册调用完成后执行。
+- `Game.registry.materializeCustom(kind)` 在 server side 通过 `registry.read` 冻结整个注册表并返回自定义类型定义快照 `{ ok: true, kind, frozen: true, revision, entries }`。`block`、`item`、`entity`、`enchantment` 和 `effect` 等内置类型会被拒绝，`fluid` 可作为注册定义 JSON 快照返回。对已注册流体的动态/静态方块对及可选桶物品由资源加载阶段另行创建，materializeCustom 本身不负责触发该流程；世界流体使用 getFluid/setFluid 读写。成功后任何类型都不能继续写入，因此必须在全部注册调用完成后执行。
 - `ItemRegistryDefinition.food` 与 `seed` 会创建原版 `FoodItemComponent` 和 `SeedItemComponent`。Food 支持饥饿恢复、饱和度、肉类标记、食用后转换物品、食用音效和效果列表。原版物品可先供菜单使用。异步模组初始化完成后，ModHost 先物化动态 MobEffect，再构造自定义 Item 与 FoodItemComponent，因此自定义食物组件可解析已注册的自定义效果资源 ID，例如 example:chill。食物 effects[].name 应使用小写原版名称或完整小写效果资源 ID；名称未注册或不匹配时，该效果仍按原版组件逻辑忽略。food 未显式设置 `useAnimation`、`useDuration` 时默认使用 eat 动画和 32 tick，显式值会覆盖默认。`handEquipped`、`stackedByData`、`category`、`useAnimation` 和 `useDuration` 会设置对应原生 Item 属性。`icon` 先匹配 `atlas.items` tile。未命中时，包含 `/`、反斜杠或 `.` 的值按活动资源包中的 `InUserPackage` 纹理路径加载，资源清单需能解析该路径；资源缺失会显示 error tile。动态纹理缓存随 ResourcePackManager generation 更新，UI/渲染线程首次使用时同步加载。`fuel` 可使用 1..32767 的整数燃烧 tick 数，或 `{ burnTicks, aux? }`。`aux` 省略或为 -1 表示匹配该物品的任意 aux，指定 0..32767 时仅匹配相同 aux。熔炉燃烧时间查询和燃料槽放入判断优先使用匹配的自定义燃料，未命中时继续查询原版燃料表；客户端燃料槽判断使用本地已物化物品定义。`registerItem` 只校验 seed 的 `crop_result`/`plant_at` 字段结构，引用方块在物品物化阶段解析。缺失引用会返回 `ITEM_COMPONENT_INVALID_DEFINITION` 并导致该批物品物化失败。`tool` 已接入原生攻击伤害、挖掘速度、特殊采集判定与耐久消耗，详见下方工具配置。非法 fuel 定义返回 `REGISTRY_INVALID_DEFINITION`，非法 food/seed 结构返回 `ITEM_COMPONENT_INVALID_DEFINITION`。
 
 ```js
