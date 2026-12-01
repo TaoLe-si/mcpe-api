@@ -132,6 +132,8 @@ events.after("entity.interact.after", event => {
 
 `Game.entity.getAge/setAge` 和 `Entity.getAge/setAge` 面向原生 `AgableMob` 子类，包含猪、牛、羊、鸡和村民等。`ageTicks` 为有符号 32 位年龄，负数为幼年，正数为繁殖冷却。读取需要 `world.read`，写入需要 `world.write` 并经过 `entity.age.set.before/after`。写入保留原生 setter 的成长回调语义，更新幼年同步标志和实际尺寸，Age 与 ForcedAge 沿原生 NBT 保存。门禁允许实际自然倒计时，显式同值改写及原实体、区块或相关旧态变化会拒绝旧批准。客户端没有完整年龄同步，接口限服务端。
 
+`Game.entity.setBaby` 与 `Entity.setBaby` 针对原生 `Zombie` 派生类型，沿原 setter 更新幼年同步标志、日光燃烧策略和尺寸，保存使用原生 `IsBaby`。写入需要 `world.write` 并经过 `entity.baby.set.before/after`。生成阶段的幼年速度 modifier 有独立生命周期，可用属性 API 控制；动物和村民的成长倒计时通过 `setAge` 控制。
+
 `Android.permissions.request()` 检查每项系统权限是否已在 `mod.json` 声明，再在 Android 主线程读取 APK 清单和授权状态。已授权项返回 `granted`，APK 未声明的项返回 `not-declared`。尚未授予的运行时权限交由 Android 系统处理。Activity 销毁、世界上下文变化或引擎关闭会拒绝仍在等待的请求。
 
 ## 服务端与客户端

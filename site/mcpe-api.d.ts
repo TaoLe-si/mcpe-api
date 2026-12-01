@@ -519,6 +519,9 @@ declare module "@mcpe/bridge" {
     /** 对 AgableMob 原生年龄写入的可取消服务端门禁。 */
     "entity.age.set.before": EntityAgeBeforePayload;
     "entity.age.set.after": EntityAgeAfterPayload;
+    /** Zombie 子类幼年标志的服务端原生写入门禁。 */
+    "entity.baby.set.before": EntityBabyBeforePayload;
+    "entity.baby.set.after": EntityBabyAfterPayload;
     /** 删除实体的可取消 before gate 与结果事件。实体按 ID、维度和类型复核。 */
     "entity.remove.before": EntityRemoveBeforePayload;
     "entity.remove.after": EntityRemoveAfterPayload;
@@ -1703,6 +1706,56 @@ declare module "@mcpe/bridge" {
     readonly changed: boolean;
     readonly writeInvoked: true;
     readonly current: EntityAgeSnapshot;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  /** Zombie 子类 setBaby 实际涉及的原生状态。 */
+  export interface EntityBabySnapshot {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly type: string;
+    readonly baby: boolean;
+    /** 原生当前日光燃烧策略，setter 根据 baby 改写，物种逻辑之后仍可调整。 */
+    readonly burnsInDaylight: boolean;
+    readonly width: number;
+    readonly height: number;
+    readonly wantsToBeJockey: boolean;
+    readonly tick: number;
+    readonly observedOn: "server";
+    readonly authoritative: true;
+  }
+  export interface EntityBabyBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId?: ModId;
+    readonly operation: "baby.set";
+    readonly baby: boolean;
+    readonly previous: EntityBabySnapshot;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+  export interface EntityBabyAfterPayload extends Omit<EntityBabyBeforePayload, "entityInstanceId" | "previous"> {
+    readonly entityInstanceId?: string;
+    readonly previous?: EntityBabySnapshot;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly current: EntityBabySnapshot | null;
+    readonly reason?: string;
+    readonly tick?: number;
+    readonly revision?: number;
+  }
+  export interface EntityBabyMutationResult extends Omit<EntityBabyBeforePayload, "sourceModId"> {
+    readonly accepted: true;
+    readonly gated: true;
+    readonly changed: boolean;
+    readonly writeInvoked: true;
+    readonly current: EntityBabySnapshot;
     readonly tick: number;
     readonly revision: number;
   }
@@ -7179,23 +7232,23 @@ declare module "@mcpe/bridge" {
     /** @param options 调用选项，不取消已入队写入。 */
     setSitting(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, sitting: boolean, options?: RequestOptions): Promise<EntitySittingMutationResult>;
     /** 调用 Mob::heal(amount) 治疗非玩家 Mob，保留原生 health delegate 与范围裁剪，不直接设置生命值或复活。满血或 delegate 拒绝时也可成功且 healed=0。 */
-    /** @side server。需要 world.write；entity.health.heal.before/after 广播所有模组，任一取消或 20 个游戏 tick 超时即拒绝。恢复时复核实体唯一 ID/类型/维度及原生实体/生命属性身份和完整整数/浮点生命状态。 */
+    /** @side server。需要 world.write；entity.health.heal.before/after 广播所有模组，任一取消或 20 个游戏 tick 超时即拒绝。恢复时复核原实体和可写区块、完整生命属性及默认值/modifier/delegate、属性附加代数和伤害变更代数。 */
     /** @param worldId 已连接世界标识。 */
     /** @param entityId 非玩家 Mob 的十进制 EntityUniqueID。 */
     /** @param dimensionId Mob 当前维度，可使用已创建的自定义维度。 */
     /** @param amount 正整数 1..2147483647，最终恢复量受实际原生 delegate 与生命上界影响。 */
     /** @param options 仅兼容 signal/timeoutMs，不取消或中断已入队操作；其他字段拒绝。 */
-    /** @throws INVALID_ENTITY_HEAL_REQUEST、INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_HEAL_AMOUNT_OUT_OF_RANGE、ENTITY_NOT_FOUND、PLAYER_TARGET_REQUIRES_PLAYER_API、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、ENTITY_HEALTH_UNAVAILABLE、ENTITY_NOT_ALIVE、ENTITY_TARGET_CHANGED、EVENT_GATE_STATE_CHANGED 及通用权限/side/gate/世界生命周期错误。 */
+    /** @throws INVALID_ENTITY_HEAL_REQUEST、INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_HEAL_AMOUNT_OUT_OF_RANGE、ENTITY_NOT_FOUND、PLAYER_TARGET_REQUIRES_PLAYER_API、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、CHUNK_NOT_LOADED、ENTITY_HEALTH_UNAVAILABLE、ENTITY_NOT_ALIVE、ENTITY_TARGET_CHANGED、EVENT_GATE_STATE_CHANGED 及通用权限/side/gate/世界生命周期错误。 */
     heal(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, amount: number, options?: RequestOptions): Promise<EntityHealResult>;
     /** 对非玩家 Mob 调用原生虚函数 hurt，保留物种行为、无敌帧、护甲、附魔、效果及死亡回调。实际生命变化通过 actualDamage/healthChange 返回。 */
-    /** @side server。需要 world.write。entity.health.hurt.before/after 广播全部模组，20 游戏 tick 超时拒绝。恢复时复核目标和伤害源实例/维度、生命、护甲、效果与原生伤害状态，允许实际 Mob tick 产生的效果和冷却自然倒计时。 */
+    /** @side server。需要 world.write。entity.health.hurt.before/after 广播全部模组，20 游戏 tick 超时拒绝。恢复时复核目标和伤害源的原实例/维度/可写区块、生命/吸收属性及附加代数、护甲、效果与原生伤害状态，允许实际 Mob tick 产生的效果和冷却自然倒计时。 */
     /** @param worldId 已连接的世界标识。 */
     /** @param entityId 非玩家 Mob 的十进制 EntityUniqueID。玩家使用 Game.player.hurt。 */
     /** @param dimensionId 目标当前所在的已创建维度，伤害源实体须在同一维度。 */
     /** @param amount 请求伤害点数，整数 1..1000000，沿用玩家 hurt 的范围。 */
     /** @param cause 原版 PlayerDamageCause，省略默认 0 Generic，13 未定义。 */
     /** @param options sourceEntityId 指归因实体，damagingEntityId 指直接致伤实体且要求提供归因实体。普通 signal/timeoutMs 不取消已入队操作。 */
-    /** @throws INVALID_ENTITY_HURT_REQUEST、ENTITY_HURT_AMOUNT_OUT_OF_RANGE、ENTITY_DAMAGE_CAUSE_OUT_OF_RANGE、PLAYER_TARGET_REQUIRES_PLAYER_API、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_NOT_ALIVE、ENTITY_NOT_AVAILABLE、ENTITY_HEALTH_UNAVAILABLE、ENTITY_DAMAGE_STATE_INVALID、ENTITY_DIMENSION_MISMATCH、ENTITY_DAMAGE_SOURCE_NOT_FOUND、ENTITY_DAMAGE_SOURCE_DIMENSION_MISMATCH、EVENT_GATE_STATE_CHANGED 及通用权限/side/gate/生命周期错误。 */
+    /** @throws INVALID_ENTITY_HURT_REQUEST、ENTITY_HURT_AMOUNT_OUT_OF_RANGE、ENTITY_DAMAGE_CAUSE_OUT_OF_RANGE、PLAYER_TARGET_REQUIRES_PLAYER_API、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_NOT_ALIVE、ENTITY_NOT_AVAILABLE、CHUNK_NOT_LOADED、ENTITY_HEALTH_UNAVAILABLE、ENTITY_DAMAGE_STATE_INVALID、ENTITY_DIMENSION_MISMATCH、ENTITY_DAMAGE_SOURCE_NOT_FOUND、ENTITY_DAMAGE_SOURCE_DIMENSION_MISMATCH、EVENT_GATE_STATE_CHANGED 及通用权限/side/gate/生命周期错误。 */
     hurt(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, amount: number,
       cause?: PlayerDamageCause, options?: EntityHurtOptions): Promise<EntityHurtResult>;
     /** 设置或清除 Mob 的 AI 目标。targetEntityId 为 null 时清除目标。 */
@@ -7333,6 +7386,13 @@ declare module "@mcpe/bridge" {
     /** @param ageTicks -2147483648..2147483647 的整数，负数为幼年，正数为繁殖冷却。自然倒计时按实体实际执行次数重验。 */
     /** @param options 经过 entity.age.set.before/after，20 游戏 tick 超时拒绝。显式同值改写、原实体/区块、ForcedAge 或基础尺寸变化拒绝旧批准，signal/timeoutMs 不取消入队操作。 */
     setAge(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, ageTicks: number, options?: RequestOptions): Promise<EntityAgeMutationResult>;
+    /** @side server。需要 world.write。仅对 Zombie 原生派生实体调用 setBaby，更新同步标志、日光燃烧策略与实际尺寸。幼年速度加成属于原生生成阶段，完整属性修改可通过属性 API 控制。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId Zombie、ZombieVillager、Husk 等原生或自定义 Zombie 子类的十进制标识。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param baby 请求的幼年标志。AgableMob 动物和村民使用 setAge 控制成长计时。 */
+    /** @param options entity.baby.set.before/after 可取消，20 游戏 tick 超时拒绝，复核显式修改代次、原实例/区块、维度和完整相关旧态。 */
+    setBaby(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, baby: boolean, options?: RequestOptions): Promise<EntityBabyMutationResult>;
     /** 设置原生掉落物年龄，按实体实际递增累计重验旧态。达到寿命后由下一原生 tick 移除。 */
     /** @side server。需要 world.write，经过 entity.item.age.set.before/after，Age 使用 Int NBT 保存并兼容旧 Short。 */
     /** @param worldId 当前权威世界标识。 */
@@ -11118,14 +11178,14 @@ declare module "@mcpe/bridge" {
     /** @param options 调用选项，不取消已入队写入。 */
     setSitting(dimensionId: DimensionId, sitting: boolean, options?: RequestOptions): Promise<EntitySittingMutationResult>;
     /** 治疗非玩家 Mob，复用 Game.entity.heal；保留原生生命 delegate/范围语义，不复活，实际 healed 可为 0。玩家须调用 Player.heal(amount)。 */
-    /** @side server。需要 world.write；entity.health.heal.before/after gate 可取消，20 个游戏 tick 超时默认拒绝。恢复时生命值或范围发生变化会拒绝。 */
+    /** @side server。需要 world.write；entity.health.heal.before/after gate 可取消，20 个游戏 tick 超时默认拒绝。恢复时完整生命属性、默认值、modifier、delegate、属性附加代数、伤害变更代数及原实例或可写区块变化会拒绝。 */
     /** @param dimensionId Mob 当前维度，可使用已创建的自定义维度。 */
     /** @param amount 正整数 1..2147483647。 */
     /** @param options 兼容接收 signal/timeoutMs，不取消或中断已入队操作；其他字段拒绝。 */
     /** @throws PLAYER_TARGET_REQUIRES_PLAYER_API 玩家目标；其他错误与 Game.entity.heal 相同。 */
     healMob(dimensionId: DimensionId, amount: number, options?: RequestOptions): Promise<EntityHealResult>;
     /** 对该非玩家 Mob 调用原生 hurt，保留物种伤害规则与死亡回调，并返回真实生命变化。 */
-    /** @side server。需要 world.write，经过 entity.health.hurt.before/after。 */
+    /** @side server。需要 world.write，经过 entity.health.hurt.before/after，复核目标和伤害源的原实例/可写区块与完整生命/吸收属性附加代数。 */
     /** @param dimensionId 目标当前所在的已创建维度。 */
     /** @param amount 请求伤害点数，整数 1..1000000。 */
     /** @param cause 沿用 PlayerDamageCause，默认 0 Generic。 */
@@ -11216,6 +11276,11 @@ declare module "@mcpe/bridge" {
     /** @param ageTicks 原生有符号 32 位年龄，负数为幼年，正数为繁殖冷却。 */
     /** @param options before 可取消，20 游戏 tick 超时拒绝。 */
     setAge(dimensionId: DimensionId, ageTicks: number, options?: RequestOptions): Promise<EntityAgeMutationResult>;
+    /** @side server。需要 world.write。对 Zombie 派生实体执行原生幼年标志、日光策略和尺寸联动，保留生成阶段速度 modifier 的独立生命周期。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param baby 请求的幼年标志，须为 boolean。 */
+    /** @param options before 可取消，20 游戏 tick 超时拒绝。 */
+    setBaby(dimensionId: DimensionId, baby: boolean, options?: RequestOptions): Promise<EntityBabyMutationResult>;
     /** 修改此掉落物的有符号原生年龄，实际结果由 entity.item.age.set.before/after 结算，使用 Int NBT 保存。 */
     /** @side server。需要 world.write。 */
     /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
