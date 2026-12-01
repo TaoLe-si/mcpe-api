@@ -6088,6 +6088,8 @@ declare module "@mcpe/bridge" {
     readonly carriedItemAvailable?: boolean;
     /** EnderMan 提供。false 表示 carried/carriedData 原始资料尚未解析，携带方块不激活，拾取/放置 AI 暂停。 */
     readonly carryingBlockAvailable?: boolean;
+    /** FallingBlock 提供。false 表示 Tile/Data/Time 原始 Tag 尚未解析，完整原值保留，重力、落地、超时移除和冲击伤害暂停。兼容定义恢复后重新载入可恢复。 */
+    readonly fallingBlockAvailable?: boolean;
     /** Villager 提供。false 表示原 Offers 含未知物品/字段或非法资料，完整原 Tag 保留未激活；true 表示交易资料已完整解析或没有待解析资料。当前快照只报告原生资料状态。 */
     readonly offersAvailable?: boolean;
     /** ItemEntity 提供。false 表示历史独立 Item 尚未解析，详细状态可从 getItemState 读取。 */
@@ -10374,7 +10376,7 @@ declare module "@mcpe/bridge" {
       args?: readonly JavaValue[],
       options?: JavaCallOptions
     ): Promise<T>;
-    /** 构造公开 Java 对象。需要 java.call，文件流、Socket 等构造器另需对应高风险能力。动态 ClassLoader/字节码定义须使用清单声明的可信 Dex 路径。 */
+    /** 构造公开 Java 对象并返回其拥有的 JavaObject 句柄，String/Number/Boolean 包装对象同样保留引用。需要 java.call，文件流、Socket 等构造器另需对应高风险能力。动态 ClassLoader/字节码定义须使用清单声明的可信 Dex 路径。 */
     /** @permission 需要 java.call。 */
     /** @param type Java 类句柄。 */
     /** @param args 按实际构造器类型转换的参数，支持类描述符、递归数组和 Uint8Array；所有元素转换成功后才调用构造器。 */

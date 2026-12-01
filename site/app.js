@@ -908,7 +908,7 @@ id: "mcpe.Entity.get",
     category: "oop",
     side: "both",
     signature: "entity.get(options?: RequestOptions): Promise<EntitySnapshot | null>",
-    description: "读取值句柄指向的实体快照。游戏线程复制位置、生命、状态、原生类型、资源 ID、关系和实例等可公开字段，结果经 JSON 传回当前模组。实体已消失时返回 null。 EnderMan 提供 carryingBlockAvailable，false 表示原始 carried/carriedData 尚未解析，携带方块不激活且拾取/放置 AI 暂停。HumanoidMonster 的 carriedItemAvailable 和 Mob 的 armorAvailable 分别表示独立手持与护甲资料是否已完整解析。 Villager 的 offersAvailable=false 表示原 Offers 含未知或非法交易资料，整份原值保留；true 表示已完成原生解码或无待解析资料。原生数据层支持配方匹配、保存和用量，交易菜单、支付与网络会话待接入。",
+    description: "读取值句柄指向的实体快照。游戏线程复制位置、生命、状态、原生类型、资源 ID、关系和实例等可公开字段，结果经 JSON 传回当前模组。实体已消失时返回 null。 EnderMan 提供 carryingBlockAvailable，false 表示原始 carried/carriedData 尚未解析，携带方块不激活且拾取/放置 AI 暂停。 FallingBlock 提供 fallingBlockAvailable，false 表示 Tile/Data/Time 原值尚未解析，暂停原生重力、落地、超时移除和冲击伤害，兼容定义恢复后重新载入可恢复。HumanoidMonster 的 carriedItemAvailable 和 Mob 的 armorAvailable 分别表示独立手持与护甲资料是否已完整解析。 Villager 的 offersAvailable=false 表示原 Offers 含未知或非法交易资料，整份原值保留；true 表示已完成原生解码或无待解析资料。原生数据层支持配方匹配、保存和用量，交易菜单、支付与网络会话待接入。",
     returns: "Promise<EntitySnapshot | null>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · side both",
@@ -6725,12 +6725,12 @@ id: "mcpe.Entity.get",
     signature:
       "Java.construct<T extends JavaObject>(type: JavaClass<T>, args?: readonly JavaValue[], options?: JavaCallOptions): Promise<T>",
     description:
-      "需要 java.call。先按目标构造器完整转换类描述符、普通数组和 Uint8Array，再调用公开构造方法。Uint8Array 的 0..255 位模式写入 Java byte[]，普通 byte[] 数组使用 -128..127。嵌套类描述符使用调用方已选中的库授权。文件流、随机文件与 Socket 继续检查对应能力。动态 ClassLoader 和字节码定义使用声明的可信 Dex 路径。已安装 Dex/Native 属于同进程可信代码。",
+      "需要 java.call。先完整转换类描述符、数组和 Uint8Array，再调用公开构造方法并返回 JavaObject 句柄。String、Number、Boolean 包装对象同样保留可调用和释放的对象引用。Uint8Array 字节位模式写入 byte[]，普通 byte[] 使用 -128..127。嵌套类描述符复核消费者所选 Dex 库。文件、Socket 与动态加载沿既有能力和可信模块契约。",
     returns: "Promise<T>",
     thread: "Node -> Java executor -> Node",
     async: "异步",
     errors:
-      "高风险能力未声明返回 PERMISSION_NOT_DECLARED: 能力名。非法字节或类参数返回 JAVA_BYTE_ARRAY_INVALID/JAVA_CLASS_ARGUMENT_INVALID，数组元素不匹配返回 JAVA_CONSTRUCTOR_NOT_FOUND。动态 ClassLoader 返回 JAVA_DYNAMIC_DEFINITION_REQUIRES_DECLARED_DEX，宿主管理构造器拒绝访问。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。Java executor 队列容量不设上限。",
+      "高风险能力未声明返回 PERMISSION_NOT_DECLARED: 能力名。非法字节或类参数返回 JAVA_BYTE_ARRAY_INVALID/JAVA_CLASS_ARGUMENT_INVALID，数组元素不匹配返回 JAVA_CONSTRUCTOR_NOT_FOUND。对象句柄无法再分配正 JS 安全整数时返回 JAVA_HANDLE_ID_EXHAUSTED。动态 ClassLoader 返回 JAVA_DYNAMIC_DEFINITION_REQUIRES_DECLARED_DEX，宿主管理构造器拒绝访问。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。Java executor 队列容量不设上限。",
     example:
       '// mod.json permissions 声明 java.call。\nconst ByteArrayInputStream = await Java.type("java.io.ByteArrayInputStream");\nconst memory = await Java.construct(ByteArrayInputStream, [new Uint8Array([0x80, 0xFF])]);\ntry {\n  console.log(await Java.call<number>(memory, "read")); // 128\n  console.log(await Java.call<number>(memory, "read")); // 255\n} finally {\n  await Java.call(memory, "close");\n  await Java.release(memory);\n}',
   },
