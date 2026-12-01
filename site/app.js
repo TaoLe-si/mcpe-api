@@ -152,6 +152,7 @@ const serverOnlyApis = new Set([
   "Game.ui.showTip",
   "Game.ui.showPopup",
   "Game.ui.showSystemMessage",
+  "Game.blockEntity.transaction",
   "mcpe.Command",
   "mcpe.Registry",
 ]);
@@ -166,6 +167,12 @@ const clientOnlyApis = new Set([
   "Game.ui.toast",
   "Game.ui.playSound",
   "Game.ui.showDialog",
+  "Game.ui.openScreen",
+  "Game.ui.updateScreen",
+  "Game.ui.closeScreen",
+  "mcpe.ui.openScreen",
+  "mcpe.ui.updateScreen",
+  "mcpe.ui.closeScreen",
   "Android.getActivity",
   "Android.ui.call",
   "Android.permissions.request",
@@ -10257,6 +10264,98 @@ apiEntries.push(
     example: "events.before(\"entity.tag.remove.before\", event => {\n  if (event.data.tag === \"example:protected\") event.cancel(\"保留保护标签\");\n});\nevents.after(\"entity.tag.add.after\", event => {\n  console.log(event.data.accepted, event.data.changed, event.data.current, event.data.reason);\n});"
   }
 );
+
+apiEntries.push(
+  {
+    id: "Game.ui.openScreen",
+    category: "ui",
+    side: "client",
+    status: "implemented",
+    signature: "Game.ui.openScreen(definition: UiScreenDefinition): Promise<UiScreenReceipt>",
+    description: "构造游戏原生 screen 与触摸风格控件。definition.title 是非空标题，designWidth/designHeight 默认为 1000×600，controls 为最多 256 个稳定字符串 id 的 button、label、progress、image、scroll 或只读 item。container 可绑定本机玩家当前维度和整数坐标，原生容器菜单负责真实库存、距离、实例及网络会话校验，内容控件排列于库存区域下方。远程客户端须先通过服务端 openContainerAt 建立同位置原生容器会话。按钮和列表的业务动作经过异步 action.before 门禁，随后通知所属模组，原生输入线程继续运行。",
+    returns: "Promise<{ screenId: string, sessionId: string, revision: number }>",
+    thread: "Node → 游戏界面所属线程 → Node",
+    async: "异步 · client · ui.message",
+    errors: "需要 ui.message、活动世界和客户端表面。无效标题/布局为 UI_SCREEN_INVALID_DEFINITION，控件无效为 UI_SCREEN_INVALID_CONTROL。目标维度不同为 UI_SCREEN_CONTAINER_DIMENSION_MISMATCH，无真实远程容器会话为 UI_SCREEN_REMOTE_CONTAINER_SESSION_REQUIRED。ui.screen.open.before 可取消，宿主及世界世代在实际执行前重验。",
+    example: 'const screen = await Game.ui.openScreen({\n  title: "机器状态", designWidth: 1000, designHeight: 600,\n  controls: [\n    { id: "energy", type: "progress", x: 30, y: 40, width: 620, height: 90, value: 0.75, text: "能量 750 / 1000" },\n    { id: "toggle", type: "button", x: 30, y: 180, width: 250, height: 90, text: "停止", action: "toggle" },\n    { id: "guide", type: "scroll", x: 30, y: 300, width: 620, height: 250, items: [\n      { id: "intro", text: "向机器放入原料后自动加工。" },\n      { id: "recipes", text: "查看配方", action: "recipes" }\n    ] },\n    { id: "result", type: "item", x: 740, y: 80, width: 120, height: 120, item: { id: "minecraft:iron_ingot", count: 2 } }\n  ]\n});\nevents.on("ui.screen.action", event => {\n  if (event.screenId === screen.screenId) console.log(event.controlId, event.action, event.value);\n});'
+  },
+  {
+    id: "Game.ui.updateScreen",
+    category: "ui",
+    side: "client",
+    status: "implemented",
+    signature: "Game.ui.updateScreen(screenId: string, patch: UiScreenPatch): Promise<UiScreenReceipt>",
+    description: "更新本模组已有原生界面的标题及控件内容。screenId 来自打开回执，patch.sessionId 原样回传会话，expectedRevision 使用最近成功回执的 revision。controls 数组按稳定 id 更新 text、value、enabled、visible、scroll.items 或只读 item.item，成功后 revision 加一。界面世代、玩家实例及容器会话失效会拒绝迟到补丁。",
+    returns: "Promise<UiScreenReceipt>",
+    thread: "Node → 游戏界面所属线程 → Node",
+    async: "异步 · client · ui.message",
+    errors: "本模组以外或未知界面为 UI_SCREEN_NOT_FOUND，旧世界/玩家/界面会话为 UI_SCREEN_SESSION_EXPIRED，sessionId 或 revision 不匹配为 UI_SCREEN_STALE_PATCH，控件不存在为 UI_SCREEN_CONTROL_NOT_FOUND，items/item 与控件类型不符为 UI_SCREEN_PATCH_TYPE_MISMATCH。ui.screen.update.before 可取消。",
+    example: 'let current = await Game.ui.openScreen({ title: "能源", controls: [\n  { id: "energy", type: "progress", x: 40, y: 60, width: 900, height: 120, value: 0.25 }\n] });\ncurrent = await Game.ui.updateScreen(current.screenId, {\n  sessionId: current.sessionId, expectedRevision: current.revision,\n  controls: [{ id: "energy", value: 0.5, text: "50%" }]\n});\nconsole.log(current.revision);'
+  },
+  {
+    id: "Game.ui.closeScreen",
+    category: "ui",
+    side: "client",
+    status: "implemented",
+    signature: "Game.ui.closeScreen(screenId: string): Promise<UiScreenCloseResult>",
+    description: "关闭本模组当前世界的原生界面实例。screenId 使用打开回执中的值。ui.screen.close.before/after 描述主动关闭结果，ui.screen.closed 通知所属模组清理状态。返回键、世界退出与宿主停止也使会话失效。原生容器菜单在界面退出时按现有容器生命周期释放。",
+    returns: "Promise<{ screenId: string, sessionId: string, revision: number, closed: true }>",
+    thread: "Node → 游戏界面所属线程 → Node",
+    async: "异步 · client · ui.message",
+    errors: "ui.message 未声明时拒绝，未知或他模组界面返回 UI_SCREEN_NOT_FOUND，失效会话返回 UI_SCREEN_SESSION_EXPIRED。主动关闭 before 可取消或超时。",
+    example: 'events.on("ui.screen.closed", event => {\n  console.log(event.screenId, event.reason);\n});\nconst screen = await Game.ui.openScreen({ title: "说明", controls: [\n  { id: "body", type: "label", x: 20, y: 20, width: 900, height: 500, text: "原生游戏界面" }\n] });\nawait Game.ui.closeScreen(screen.screenId);'
+  },
+  {
+    id: "events.ui.screen",
+    category: "events",
+    side: "client",
+    status: "implemented",
+    signature: 'events.before("ui.screen.open.before" | "ui.screen.update.before" | "ui.screen.close.before" | "ui.screen.action.before", handler); events.on("ui.screen.action" | "ui.screen.closed", handler)',
+    description: "open/update/close 与按钮、列表 action 进入异步可取消门禁。操作提交或拒绝发送相应 .after。动作门禁结束后再次核对 screenId/sessionId/revision、当前控件可见可用、列表当前项目及 action。成功业务通知 ui.screen.action 和界面关闭通知 ui.screen.closed 只发送所属模组。原生库存 transfer 通过容器协议执行，action.value 中的 queued 只表示转移请求进入原生队列，使用容器快照观察最终库存。",
+    returns: "Subscription",
+    thread: "游戏界面线程 → Node 门禁 → 游戏界面线程 → Node",
+    async: "同步订阅 · 异步门禁与通知",
+    errors: "旧页按钮意图为 UI_SCREEN_STALE_ACTION，已隐藏/禁用控件为 UI_SCREEN_CONTROL_UNAVAILABLE。取消和超时使用 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。",
+    example: 'events.before("ui.screen.action.before", event => {\n  if (event.data.action === "restricted") event.cancel("当前动作不可用");\n});\nevents.after("ui.screen.action.after", event => {\n  console.log(event.data.controlId, event.data.accepted, event.data.reason);\n});\nevents.on("ui.screen.action", event => {\n  console.log(event.screenId, event.sessionId, event.revision, event.controlId, event.action, event.value);\n});\nevents.on("ui.screen.closed", event => {\n  console.log(event.screenId, event.reason);\n});'
+  },
+  {
+    id: "Game.blockEntity.transaction",
+    category: "game",
+    side: "server",
+    status: "implemented",
+    signature: "Game.blockEntity.transaction(worldId: WorldId, changes: readonly BlockEntityTransactionChange[], options?: BlockEntityTransactionOptions): Promise<readonly BlockEntitySnapshot[]>",
+    description: "在权威世界比较并提交一批方块实体槽位和自定义状态。changes 每项显式指定 dimensionId、position 与 expected，expected 包含原样回传的 blockEntityId、chunkInstanceId、type、完整旧 slots，以及写状态时的旧 customState。containerSlots/customState 是新值。可选 options.players 同批替换玩家逻辑槽，expected 带 selectedSlot、完整旧 item 和可选 instanceId。options.blocks 同批替换普通方块，expected 和 block 使用 id/aux，拒绝包含方块实体的源或目标。有 players/blocks 时 changes 可以为空。所有预期值在单次可取消门禁前后比较，完整写入后再发原生通知。",
+    returns: "Promise<readonly BlockEntitySnapshot[]>，顺序与 changes 一致",
+    thread: "Node → 权威游戏线程 → 单次异步门禁 → 权威游戏线程 → Node",
+    async: "异步 · server · world.write",
+    errors: "需要 world.write。实例、区块实例、类型、完整旧库存或指定旧状态变化为 BLOCK_ENTITY_TRANSACTION_CONFLICT。重复实体目标或物理槽位拒绝。源区块未加载/只读、物品或 typed NBT 未恢复时拒绝。门禁取消、超时或世代过期以 EVENT_GATE_* 拒绝。",
+    example: 'const connection = await Runtime.connection();\nconst worldId = connection.worldId;\nif (!worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst position = { x: 8, y: 64, z: 8 };\nconst old = await Game.blockEntity.get(worldId, "overworld", position);\nconst result = await Game.blockEntity.transaction(worldId, [{\n  dimensionId: "overworld", position,\n  expected: { blockEntityId: old.blockEntityId, chunkInstanceId: old.chunkInstanceId,\n    type: old.type, slots: old.data.container?.slots ?? [] },\n  containerSlots: [{ slot: 0, item: null }]\n}]);\nconsole.log(result[0].data.container?.slots[0]);'
+  },
+  {
+    id: "events.blockEntity.transaction",
+    category: "events",
+    side: "server",
+    status: "implemented",
+    signature: 'events.before("blockEntity.transaction.before", handler) / events.after("blockEntity.transaction.after", handler)',
+    description: "整个机器处理或多容器变更共享一次可取消门禁。before 携带 sourceModId、worldId 和 changes，以及同批玩家/普通方块变更。门禁结束后完整旧值与实例再次比较。after 提供 accepted、reason 及成功时 current 方块实体快照数组。",
+    returns: "Subscription",
+    thread: "权威游戏线程 → Node → 权威游戏线程",
+    async: "同步注册 · 异步门禁",
+    errors: "任一目标或预期值变化即拒绝整批。门禁按现有 20 游戏 tick 期限默认拒绝。",
+    example: 'events.before("blockEntity.transaction.before", event => {\n  if (event.data.changes.some(change => change.expected.type === "example:locked_machine")) {\n    event.cancel("设备已锁定");\n  }\n});\nevents.after("blockEntity.transaction.after", event => {\n  console.log(event.data.accepted, event.data.current?.length, event.data.reason);\n});'
+  }
+);
+
+apiEntries.find(entry => entry.id === "Game.blockEntity.transaction").example +=
+  '\n\n// 同批消耗玩家背包原料并替换一个普通方块。\nconst inventory = await Game.player.getInventory(worldId);\nconst input = inventory.slots.find(entry => entry.slot === 9);\nconst player = await Game.player.get(worldId, inventory.playerId);\nif (input && player) {\n  const { slot, ...previousItem } = input;\n  const block = await Game.world.getBlock(worldId, player.dimensionId, position);\n  if (block?.id === "minecraft:stone") {\n    await Game.blockEntity.transaction(worldId, [], {\n      players: [{ playerId: inventory.playerId, dimensionId: player.dimensionId, slot,\n        expected: { selectedSlot: inventory.selectedSlot, item: previousItem }, item: null }],\n      blocks: [{ dimensionId: player.dimensionId, position,\n        expected: { id: block.id, aux: block.aux ?? 0 }, block: { id: "minecraft:air", aux: 0 } }]\n    });\n  }\n}';
+
+for (const method of ["openScreen", "updateScreen", "closeScreen"]) {
+  const raw = apiEntries.find(entry => entry.id === `Game.ui.${method}`);
+  apiEntries.push({ ...raw, id: `mcpe.ui.${method}`, category: "oop",
+    signature: raw.signature.replace(`Game.ui.${method}`, `mcpe.ui.${method}`),
+    description: `mcpe.ui 的冻结原生界面 facade，复用 Game.ui.${method} 的权限、会话校验和事件。${raw.description}`,
+    example: raw.example.replaceAll(`Game.ui.${method}`, `mcpe.ui.${method}`) });
+}
 
 const list = document.querySelector("#function-list");
 const detail = document.querySelector("#function-detail");

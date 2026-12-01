@@ -428,6 +428,26 @@ declare module "@mcpe/bridge" {
     "ui.dialog.show.before": UiDialogBeforePayload;
     /** 客户端原生对话框加入界面的结果。玩家选择从 showDialog 的 Promise 返回。 */
     "ui.dialog.show.after": UiDialogAfterPayload;
+    /** 原生模组界面加入 screen 栈前的可取消门禁。 */
+    "ui.screen.open.before": UiScreenBeforePayload;
+    /** 原生模组界面打开完成或拒绝后的全模组通知。 */
+    "ui.screen.open.after": UiScreenAfterPayload;
+    /** 原生模组界面更新前的可取消门禁，提交时重验会话与修订号。 */
+    "ui.screen.update.before": UiScreenBeforePayload;
+    /** 原生模组界面更新完成或拒绝后的全模组通知。 */
+    "ui.screen.update.after": UiScreenAfterPayload;
+    /** 原生模组界面主动关闭前的可取消门禁。 */
+    "ui.screen.close.before": UiScreenBeforePayload;
+    /** 原生模组界面主动关闭完成或拒绝后的全模组通知。 */
+    "ui.screen.close.after": UiScreenAfterPayload;
+    /** 原生按钮、滚动列表选项与容器转移请求的异步观察，只发送给界面所属模组。 */
+    "ui.screen.action": UiScreenActionPayload;
+    /** 原生按钮或列表动作业务通知前的异步可取消门禁，原生输入线程继续运行。 */
+    "ui.screen.action.before": UiScreenActionBeforePayload;
+    /** 动作门禁提交或拒绝的全模组结果，成功后向所属模组发送 ui.screen.action。 */
+    "ui.screen.action.after": UiScreenActionAfterPayload;
+    /** 界面返回、主动关闭或上下文失效后的所属模组通知。 */
+    "ui.screen.closed": UiScreenClosedPayload;
     /** 世界广播消息的可取消 before gate。 */
     "ui.broadcast.before": UiMessageBeforePayload;
     /** 世界消息广播完成或失败后的观察事件。 */
@@ -971,6 +991,10 @@ declare module "@mcpe/bridge" {
     "blockEntity.set.before": BlockEntitySetBeforePayload;
     /** 自定义状态或容器写入提交或拒绝后的结果。 */
     "blockEntity.set.after": BlockEntitySetAfterPayload;
+    /** 多方块实体完整预期快照比较成功后的单次可取消事务门禁。 */
+    "blockEntity.transaction.before": BlockEntityTransactionBeforePayload;
+    /** 多方块实体事务提交或拒绝后的结果。 */
+    "blockEntity.transaction.after": BlockEntityTransactionAfterPayload;
     /** 已加载区块实际创建方块实体后的观察事件。 */
     "blockEntity.place": NativeBlockEntityObservation;
     /** 已加载区块因方块改变实际移除实体时的观察事件。 */
@@ -2253,7 +2277,8 @@ declare module "@mcpe/bridge" {
     "entity.spawn" | "entity.damage" | "entity.death" | "entity.move" | "world.chunk.load" | "world.chunk.unload" | "block.tick"
     | "world.structure.generate.after"
     | "blockEntity.place" | "blockEntity.remove" | "player.craft" | "player.attack" | "item.use"
-    | "item.use.start" | "item.use.release" | "item.use.complete" | "command.execute">;
+    | "item.use.start" | "item.use.release" | "item.use.complete" | "command.execute"
+    | "ui.screen.action" | "ui.screen.closed">;
 
   /** 已认证服务端聊天 before 载荷。不会暴露网络包内未经认证的 source 字段。 */
   export interface PlayerChatBeforePayload {
@@ -8549,7 +8574,7 @@ declare module "@mcpe/bridge" {
     /** @param playerId 玩家标识，省略、空字符串或 null 使用本地玩家。 */
     /** @param options 所有已加载模组都可观察并取消 player.container.close.before，20 个游戏 tick 超时默认拒绝。 */
     closeContainer(worldId: WorldId, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerContainerCloseResult>;
-    /** 请求打开目标玩家当前维度指定位置的原生容器。本地玩家与已协商自定义容器能力的远程玩家可打开具有 1..54 个原生槽位的自定义容器。远程未支持该能力时返回 PLAYER_CONTAINER_PROTOCOL_UNSUPPORTED。 */
+    /** 请求打开目标玩家当前维度指定位置的原生容器。本地玩家与已协商扩展自定义容器能力的远程玩家可打开具有正整数原生槽位数的自定义容器。容量使用 int 表示并受可用内存约束；远程未支持该能力时返回 PLAYER_CONTAINER_PROTOCOL_UNSUPPORTED。 */
     /** @side server。需要 world.write；目标方块区块必须加载，玩家与方块距离不超过 8 格。 */
     /** @param worldId 目标世界标识。 */
     /** @param position 目标方块整数坐标。支持箱、陷阱箱、熔炉、酿造台、漏斗、发射器、投掷器、铁砧和附魔台。本地主机或协商 AuthoritativeWorkbenchCrafting 的远程玩家可打开工作台。 */
@@ -8857,8 +8882,12 @@ declare module "@mcpe/bridge" {
   export interface BlockEntitySnapshot {
     /** 成功响应标志。宿主错误通过 Promise 拒绝。 */
     readonly ok?: boolean;
-    /** 方块实体标识。当前 MCPE 0.15.10 适配器只保证 worldId 和 position。 */
+    /** 扩展兼容标识。原生实例比较使用 blockEntityId 与 chunkInstanceId。 */
     readonly id?: BlockEntityId;
+    /** 当前原生方块实体实例标识。十进制字符串，事务比较时须原样回传。 */
+    readonly blockEntityId: string;
+    /** 当前驻留区块实例标识。卸载并重新载入后改变，事务比较时须原样回传。 */
+    readonly chunkInstanceId: string;
     /** 世界标识。 */
     readonly worldId: WorldId;
     /** 方块实体所在维度。 */
@@ -8903,7 +8932,7 @@ declare module "@mcpe/bridge" {
 
   /** 自定义方块实体原生容器的槽位副本。 */
   export interface BlockEntityContainerSnapshot {
-    /** 原生容器容量，范围 1..54。远程交互由服务端确认槽位和转移结果。 */
+    /** 原生容器容量，为 int 可表示的正整数。远程交互由服务端确认槽位和转移结果。 */
     readonly size: number;
     /** 下标即 0 起始的槽位号。空槽为 null。 */
     readonly slots: readonly (ItemSnapshot | null)[];
@@ -8946,6 +8975,87 @@ declare module "@mcpe/bridge" {
     readonly reason?: string;
   }
 
+  /** 一次方块实体事务所依赖的完整旧值。 */
+  export interface BlockEntityTransactionExpected {
+    /** 从 BlockEntitySnapshot.blockEntityId 取得的实例字符串。 */
+    readonly blockEntityId: string;
+    /** 从 BlockEntitySnapshot.chunkInstanceId 取得的区块实例字符串。 */
+    readonly chunkInstanceId: string;
+    /** 从快照原样取得的原版或自定义方块实体类型。 */
+    readonly type: string;
+    /** 快照 data.container.slots 的完整数组。无容器时使用空数组。 */
+    readonly slots: readonly (ItemSnapshot | null)[];
+    /** 本次写 customState 时必须提供完整旧 typed NBT compound。提供后即参与比较。 */
+    readonly customState?: BlockEntityCustomState;
+  }
+
+  /** 同一世界中的一个事务目标。同一维度和坐标只能列出一次。 */
+  export interface BlockEntityTransactionChange {
+    /** 显式目标维度，支持 overworld、nether 与已创建的自定义维度。 */
+    readonly dimensionId: DimensionId;
+    /** 整数方块坐标，x/z 范围 ±30000000，y 为 0..127。 */
+    readonly position: Vec3i;
+    /** 调用前读取的完整旧库存、实例和可选旧状态。门禁结束后再次比较。 */
+    readonly expected: BlockEntityTransactionExpected;
+    /** 本次要替换的物理槽位，null 清空槽位。全部目标验证成功后整批写入。 */
+    readonly containerSlots?: readonly BlockEntityContainerSlotUpdate[];
+    /** 完整替换自定义状态，NBT 类型与结构须符合已登记的定义。 */
+    readonly customState?: BlockEntityCustomState;
+  }
+
+  export interface BlockEntityTransactionBeforePayload {
+    readonly sourceModId: ModId;
+    readonly worldId: WorldId;
+    readonly changes: readonly BlockEntityTransactionChange[];
+    /** 第三个参数中的同批玩家和普通方块更新。 */
+    readonly effects?: BlockEntityTransactionOptions;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface BlockEntityTransactionAfterPayload extends Partial<BlockEntityTransactionBeforePayload> {
+    readonly accepted: boolean;
+    /** 成功时与输入 changes 顺序相同的原生提交后快照。 */
+    readonly current?: readonly BlockEntitySnapshot[];
+    readonly reason?: string;
+  }
+
+  /** 与方块实体状态同时提交的玩家物理槽位。 */
+  export interface BlockEntityTransactionPlayerChange {
+    /** 认证玩家名或实体唯一标识，须为当前世界在线玩家。 */
+    readonly playerId: PlayerId;
+    readonly dimensionId: DimensionId;
+    /** 0..44 的逻辑库存槽。快捷栏按原生链接定位真实槽位。 */
+    readonly slot: number;
+    readonly expected: {
+      /** 从玩家快照取得的当前选中快捷栏位置。 */
+      readonly selectedSlot: number;
+      /** 该物理槽的完整旧物品快照，空槽为 null。 */
+      readonly item: ItemSnapshot | null;
+      /** 可选的玩家实例标识，提供后须与游戏线程实例匹配。 */
+      readonly instanceId?: string;
+    };
+    /** 替换物品描述，null 清空槽位。 */
+    readonly item: ItemDescriptor | null;
+  }
+
+  /** 与方块实体、玩家槽位共同提交的普通方块替换。 */
+  export interface BlockEntityTransactionBlockChange {
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3i;
+    /** 旧规范方块 ID 和 aux，提交前复核实例及相同旧值。 */
+    readonly expected: { readonly id: BlockIdentifier; readonly aux: number };
+    /** 新规范方块 ID 和 aux。源与目标均须没有方块实体。 */
+    readonly block: { readonly id: BlockIdentifier; readonly aux: number };
+  }
+
+  export interface BlockEntityTransactionOptions {
+    /** 参与同一事务的玩家物理槽位更新。 */
+    readonly players?: readonly BlockEntityTransactionPlayerChange[];
+    /** 参与同一事务的普通方块替换，拒绝包含方块实体的源或目标。 */
+    readonly blocks?: readonly BlockEntityTransactionBlockChange[];
+  }
+
   /** 当前模组独有的方块实体 NBT compound。值使用可逆 typed NBT envelope。 */
   export type BlockEntityModData = ItemUserData;
 
@@ -8965,6 +9075,23 @@ declare module "@mcpe/bridge" {
 
   /** 方块实体数据 API。普通请求的 signal/timeoutMs 当前不取消已入队操作。 */
   export interface BlockEntityApi {
+    /**
+     * @side server。需要 world.write。比较所有目标的完整旧库存、实例及可选状态，原子提交槽位与机器状态。
+     * @param worldId 当前活动世界标识，所有 changes 必须属于此世界。
+     * @param changes 事务列表。expected 从 get 的快照取得，禁止重复目标和重复物理槽位。有 players/blocks 时可为空。
+     * @param options 同批玩家库存和普通方块变更。所有预期值在统一门禁前后比较，先完整写入再发原生通知。
+     * @returns 与 changes 顺序一致的提交后快照。冲突、取消、超时和旧世界以 Promise 拒绝。
+     * @throws BLOCK_ENTITY_TRANSACTION_CONFLICT 目标实例、区块实例、类型、完整库存或指定旧状态改变。
+     * @example
+     * const old = await Game.blockEntity.get(worldId, "overworld", position);
+     * const result = await Game.blockEntity.transaction(worldId, [{
+     *   dimensionId: "overworld", position,
+     *   expected: { blockEntityId: old.blockEntityId, chunkInstanceId: old.chunkInstanceId,
+     *     type: old.type, slots: old.data.container?.slots ?? [] },
+     *   containerSlots: [{ slot: 0, item: null }]
+     * }]);
+     */
+    transaction(worldId: WorldId, changes: readonly BlockEntityTransactionChange[], options?: BlockEntityTransactionOptions): Promise<readonly BlockEntitySnapshot[]>;
     /** @side both。客户端读取只针对当前连接世界的可见快照。 */
     /** 读取方块实体数据。当前宿主已接入，需要 world.read。 */
     /** @param worldId 世界标识。 */
@@ -9535,7 +9662,7 @@ declare module "@mcpe/bridge" {
     readonly name?: string;
     readonly data: {
       readonly defaultState: BlockEntityCustomState;
-      /** 可选的原生容器，初始为空。size 为 1 到 54 个槽位；托管世界本地玩家可打开其双栏界面。 */
+      /** 可选的原生容器，初始为空。size 为 int 可表示的正整数，实际创建受可用内存约束；托管世界本地玩家可打开其双栏界面。 */
       readonly container?: { readonly size: number };
     };
     readonly dependsOn?: readonly (string | RegistryDefinitionReference)[];
@@ -10336,8 +10463,208 @@ declare module "@mcpe/bridge" {
   /** 玩家选择了确认、第二个按钮，或通过返回键或界面切换关闭。 */
   export type UiDialogChoice = "accepted" | "declined" | "dismissed";
 
+  /** 原生界面控件坐标使用 designWidth/designHeight，默认设计空间为 1000×600。 */
+  export interface UiScreenControlBase {
+    /** 界面内唯一、稳定的非空控件标识，最多 128 UTF-8 字节。 */
+    readonly id: string;
+    /** 控件相对内容区域左上角的设计坐标，须为 0..16384 的有限数值。 */
+    readonly x: number;
+    readonly y: number;
+    /** 控件设计尺寸，须大于 0 且不超过 16384。 */
+    readonly width: number;
+    readonly height: number;
+    /** 默认 true。按钮与滚动列表为 false 时停止接受操作。 */
+    readonly enabled?: boolean;
+    /** 默认 true。false 隐藏控件。 */
+    readonly visible?: boolean;
+  }
+
+  export type UiScreenColor = readonly [number, number, number] | readonly [number, number, number, number];
+
+  export interface UiScreenButton extends UiScreenControlBase {
+    readonly type: "button";
+    /** 原生按钮文字，最多 16384 UTF-8 字节。 */
+    readonly text?: string;
+    /** 点击时送入 ui.screen.action.action 的字符串，默认 click。 */
+    readonly action?: string;
+  }
+
+  export interface UiScreenLabel extends UiScreenControlBase {
+    readonly type: "label";
+    /** 原样显示并按原生字体换行的文字，最多 16384 UTF-8 字节。 */
+    readonly text?: string;
+    /** 各分量为 0..1 的 RGB 或 RGBA，默认白色。 */
+    readonly color?: UiScreenColor;
+  }
+
+  export interface UiScreenProgress extends UiScreenControlBase {
+    readonly type: "progress";
+    /** 0..1 的有限填充比例，默认 0。 */
+    readonly value?: number;
+    /** 原生进度条中间的可选文字。 */
+    readonly text?: string;
+    /** 0..1 的 RGB 或 RGBA 填充色。 */
+    readonly color?: UiScreenColor;
+  }
+
+  export interface UiScreenImage extends UiScreenControlBase {
+    readonly type: "image";
+    /** 活动资源包 InUserPackage 中的相对纹理路径，最多 512 字节。 */
+    readonly texture: string;
+    /** 纹理像素原点，默认 [0,0]。 */
+    readonly uv?: readonly [number, number];
+    /** 选取的纹理像素区域尺寸，默认等于 textureSize。 */
+    readonly uvSize?: readonly [number, number];
+    /** 完整纹理像素宽高，默认 [256,256]，各分量必须大于 0。 */
+    readonly textureSize?: readonly [number, number];
+  }
+
+  export interface UiScreenScrollItem {
+    /** 同一滚动列表内唯一的非空项目标识。 */
+    readonly id: string;
+    /** 按原生字体拆行的正文，每项最多 16384 UTF-8 字节。 */
+    readonly text: string;
+    /** 提供后该项可点击，事件 value 为该项目 id。 */
+    readonly action?: string;
+    readonly enabled?: boolean;
+  }
+
+  export interface UiScreenScroll extends UiScreenControlBase {
+    readonly type: "scroll";
+    /** 最多 4096 项，支持触摸拖动、滚轮和原生滚动条。 */
+    readonly items?: readonly UiScreenScrollItem[];
+  }
+
+  export interface UiScreenDisplayItem {
+    /** 已注册的原版或自定义命名空间物品 ID。 */
+    readonly id: ItemIdentifier;
+    /** 默认 1，范围 1..255。 */
+    readonly count?: number;
+    /** 默认 0，范围 0..32767。 */
+    readonly aux?: number;
+  }
+
+  export interface UiScreenItem extends UiScreenControlBase {
+    readonly type: "item";
+    /** 由原生 ItemRenderer 绘制的只读物品图示，null 显示空槽。 */
+    readonly item?: UiScreenDisplayItem | null;
+  }
+
+  export type UiScreenControl = UiScreenButton | UiScreenLabel | UiScreenProgress | UiScreenImage | UiScreenScroll | UiScreenItem;
+
+  export interface UiScreenDefinition {
+    /** 非空原生界面标题，最多 512 UTF-8 字节。 */
+    readonly title: string;
+    /** 设计空间宽高，范围 1..16384，默认分别为 1000 和 600。 */
+    readonly designWidth?: number;
+    readonly designHeight?: number;
+    /** 最多 256 个原生控件，id 在该界面内唯一。 */
+    readonly controls: readonly UiScreenControl[];
+    /** 绑定本机玩家可访问的原生方块实体容器。库存区域由原生菜单持有，controls 排列于其下方。 */
+    readonly container?: {
+      /** 必须显式填写玩家当前维度。远程客户端须已有同位置的原生容器会话。 */
+      readonly dimensionId: DimensionId;
+      /** 整数方块坐标，目标需已加载并位于玩家 8 格交互范围内。 */
+      readonly position: Vec3i;
+    };
+  }
+
+  export interface UiScreenReceipt {
+    /** 当前模组及宿主/世界世代中的唯一界面实例 ID。 */
+    readonly screenId: string;
+    /** 更新时须原样回传的会话标识。 */
+    readonly sessionId: string;
+    /** 当前修订号，打开时为 0，每次成功更新加 1。 */
+    readonly revision: number;
+  }
+
+  export interface UiScreenControlPatch {
+    readonly id: string;
+    readonly text?: string;
+    readonly value?: number;
+    readonly enabled?: boolean;
+    readonly visible?: boolean;
+    /** 仅用于 scroll 控件。 */
+    readonly items?: readonly UiScreenScrollItem[];
+    /** 仅用于只读 item 控件。 */
+    readonly item?: UiScreenDisplayItem | null;
+  }
+
+  export interface UiScreenPatch {
+    readonly sessionId: string;
+    /** 从最近一次成功的打开或更新回执取得，须与当前修订完全相同。 */
+    readonly expectedRevision: number;
+    readonly title?: string;
+    /** 已存在控件的内容更新，标题单独更新时可传空数组。 */
+    readonly controls: readonly UiScreenControlPatch[];
+  }
+
+  export interface UiScreenCloseResult extends UiScreenReceipt { readonly closed: true; }
+
+  export interface UiScreenBeforePayload {
+    readonly sourceModId: ModId;
+    readonly worldId: WorldId;
+    /** open 阶段为空字符串，update/close 阶段为原样回传的实例 ID。 */
+    readonly screenId: string;
+    readonly requested: UiScreenDefinition | UiScreenPatch | Readonly<Record<string, never>>;
+    readonly executedOn: "client";
+    readonly authoritative: false;
+  }
+
+  export interface UiScreenAfterPayload extends Partial<UiScreenBeforePayload> {
+    readonly accepted: boolean;
+    readonly result: UiScreenReceipt | UiScreenCloseResult | null;
+    readonly reason?: string;
+  }
+
+  export interface UiScreenActionPayload extends UiScreenReceipt {
+    readonly modId: ModId;
+    readonly worldId: WorldId;
+    readonly controlId: string;
+    /** 按钮或列表的 action。容器操作为 transfer。 */
+    readonly action: string;
+    /** 列表项目 id，或容器 {fromPlayer,slot,queued} 请求结果。queued 表示已排入原生转移队列。 */
+    readonly value?: JsonValue;
+  }
+
+  export interface UiScreenActionBeforePayload extends UiScreenActionPayload {
+    readonly sourceModId: ModId;
+    readonly executedOn: "client";
+    readonly authoritative: false;
+  }
+
+  export interface UiScreenActionAfterPayload extends Partial<UiScreenActionBeforePayload> {
+    readonly accepted: boolean;
+    readonly result?: UiScreenActionPayload | null;
+    readonly reason?: string;
+  }
+
+  export interface UiScreenClosedPayload extends UiScreenReceipt {
+    readonly modId: ModId;
+    readonly worldId: WorldId;
+    readonly reason: string;
+  }
+
   /** client 方法需要客户端表面与活动世界。本地房主的 both 模组可在 Runtime.side 为 server 时使用，由宿主转发到客户端表面。server 方法在权威世界发送消息。 */
   export interface GameUiApi {
+    /**
+     * @side client。需要 ui.message、活动世界和客户端表面。使用游戏原生 screen、button、label、scroll 与容器控件。
+     * @param definition 标题、设计尺寸及原生控件。container 绑定本机玩家的真实方块实体库存。
+     * @returns 界面实例、会话和初始修订号。玩家点击通过 ui.screen.action 通知所属模组。
+     */
+    openScreen(definition: UiScreenDefinition): Promise<UiScreenReceipt>;
+    /**
+     * @side client。需要 ui.message。会话、世代和修订号在游戏界面线程再次核对。
+     * @param screenId openScreen 返回的本模组界面实例 ID。
+     * @param patch 原样回传 sessionId，expectedRevision 为最近成功回执的 revision，controls 只更新内容。
+     * @throws UI_SCREEN_STALE_PATCH 会话或修订号不匹配。
+     */
+    updateScreen(screenId: string, patch: UiScreenPatch): Promise<UiScreenReceipt>;
+    /**
+     * @side client。需要 ui.message。主动关闭触发 ui.screen.close.before/after 与一次 ui.screen.closed。
+     * @param screenId 本模组打开且仍处于当前世界世代的界面实例 ID。
+     */
+    closeScreen(screenId: string): Promise<UiScreenCloseResult>;
     /**
      * @side client。需要 ui.message、活动世界和可用的客户端表面。打开前触发可取消的 ui.dialog.show.before。
      * @param definition 对话框标题、正文、确认按钮和可选第二个按钮。
@@ -12715,6 +13042,16 @@ declare module "@mcpe/bridge" {
 
   /** 游戏内 UI 包装。需要 ui.message。client 方法要求客户端表面与活动世界，支持本地 both 房主的服务端默认上下文。server 方法在权威世界发送消息。 */
   export interface Ui {
+    /** @side client。需要 ui.message。通过 Game.ui.openScreen 构造游戏原生界面。 */
+    /** @param definition 原生控件与可选的物理容器绑定，坐标使用 designWidth/designHeight。 */
+    openScreen(definition: UiScreenDefinition): Promise<UiScreenReceipt>;
+    /** @side client。通过 Game.ui.updateScreen 校验本模组界面会话与修订号后更新。 */
+    /** @param screenId 打开回执中的界面实例 ID。 */
+    /** @param patch 会话标识、预期修订号与控件内容补丁。 */
+    updateScreen(screenId: string, patch: UiScreenPatch): Promise<UiScreenReceipt>;
+    /** @side client。主动关闭原生界面并取得关闭回执。 */
+    /** @param screenId 当前模组的活动界面实例 ID。 */
+    closeScreen(screenId: string): Promise<UiScreenCloseResult>;
     /**
      * @side client。调用原生对话框，等待玩家选择。
      * @param definition 标题、正文、确认按钮和可选第二个按钮。
