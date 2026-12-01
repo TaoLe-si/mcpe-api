@@ -18,6 +18,8 @@
 
 JavaScript 模组可用 `require("@mcpe/lib/库ID")` 导入 `libraryDependencies` 中声明的 `kind: "js"` 库。宿主按清单选中版本，在消费者的 VM 中加载提供者声明的 `entry`，并为每个消费者保留独立的模块缓存。可选库不可用时，导入与 `require.resolve()` 会同步抛出 `JS_LIBRARY_NOT_AVAILABLE`。库作者可提供专用的 TypeScript 声明描述其导出。
 
+`const file = require.resolve("@mcpe/lib/库ID")` 返回选中库的真实入口，当前模块可用 `require(file)` 取得同一缓存导出。该路径映射限定为精确入口，消费者启动后的绑定或入口 realpath 被替换时返回 `JS_LIBRARY_BINDINGS_CHANGED`，重新加载消费者后才使用新绑定。JSON 文件支持 UTF-8 首 BOM，CommonJS 循环依赖沿已缓存模块的当时导出执行。
+
 Android 上可用 `Java.library(库ID).type(类名)` 访问已声明的 `kind: "dex"` 库定义的公开类，需要 `java.call`。选择同一提供者和库 ID 的模组复用其 `DexClassLoader`。生成的对象句柄属于调用方模组。
 
 Player OOP 句柄由 `mcpe.runtime.currentPlayer()` 或 `mcpe.world(worldId).player(playerId?)` 创建，保存冻结的 worldId/playerId 值。句柄的读取 API 包括 `getInventory()`、`getHotbar()`、`getHurtStatus()`、`getGameType()`、`getChunkRadius()`、`getEnchantmentSeed()`、`isBouncing()`、`canUseCarriedItemWhileMoving()`、`getArmor()`、`getExperience()`、`getVitals()`、`getEffects()`、`getSleepStatus()`、`getProfile()`、`getRespawnPoint()`、`getItemUseStatus()` 和 `getAbilities()`。这些读取方法复用 `Game.player` 的游戏线程快照路由，返回值都是跨线程复制的数据对象。空 playerId 句柄表示本地玩家，服务端句柄可指定玩家，世界连接变化或模组卸载后仍由宿主重新校验并返回对应生命周期错误。具有稳定 ID 的句柄还可用 `linkHotbarSlot()` 调整服务端热栏到物理背包槽的链接。
