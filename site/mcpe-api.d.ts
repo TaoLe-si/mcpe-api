@@ -7587,7 +7587,7 @@ declare module "@mcpe/bridge" {
     /** @param options 普通 signal/timeoutMs 不取消已入队请求。 */
     getEffects(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEffectsSnapshot>;
     /** 添加或合并 Mob/Player 状态效果，复用 Mob::addEffect 原生保存、属性、粒子和同步行为。 */
-    /** @side server。需要 world.write，经过 entity.effect.add.before/after。 */
+    /** @side server。需要 world.write，经过 entity.effect.add.before/after。提交前复核原实例/可写区块、效果定义身份和权限，保留实际效果 tick 的自然递减与到期。同区块内移动允许继续。 */
     /** @param worldId 已连接的权威世界标识。 */
     /** @param entityId 实体十进制 EntityUniqueID。 */
     /** @param dimensionId 实体当前所在维度。 */
@@ -7599,7 +7599,7 @@ declare module "@mcpe/bridge" {
     addEffect(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, effectId: EffectIdentifier,
       durationTicks: number, amplifier: number, showParticles: boolean, options?: RequestOptions): Promise<EntityEffectMutationResult>;
     /** 移除指定效果，不存在或 gate 中自然到期时成功返回 removed:false。 */
-    /** @side server。需要 world.write，经过 entity.effect.remove.before/after。 */
+    /** @side server。需要 world.write，经过 entity.effect.remove.before/after。复核原实例/可写区块、定义身份、权限及效果变更代数，保留实际 tick 的自然递减与到期。 */
     /** @param worldId 已连接的权威世界标识。 */
     /** @param entityId 实体十进制 EntityUniqueID。 */
     /** @param dimensionId 实体当前所在维度。 */
@@ -10167,7 +10167,7 @@ declare module "@mcpe/bridge" {
     /** @param value 按字段声明类型完整转换的新值，使用与 Java.set 相同的值复制、类型范围与句柄所有权规则。 */
     /** @param options 兼容调用选项。字段写入在 Java executor 执行，thread、signal 与 timeoutMs 当前为保留字段。 */
     setStatic(target: JavaClass, memberName: string, value: JavaValue, options?: JavaCallOptions): Promise<void>;
-    /** 调用首个参数匹配的公开实例或静态方法。非公开实现类的实例方法沿同签名公开基类或接口调用，保留实际覆盖实现。需要 java.call。文件、网络、进程、反射和 load/loadLibrary 在执行前检查对应能力。Method.invoke/Constructor.newInstance/Field/可追溯 MethodHandle 继续核对实际目标，无法核验的句柄组合拒绝。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
+    /** 调用首个参数匹配的公开实例或静态方法。非公开实现类的实例方法沿同签名公开基类或接口调用，保留实际覆盖实现。标准 CompletableFuture.get()/join()/get(long,TimeUnit) 通过完成回调返回原结果，Java executor 继续处理其他请求；带超时 get 超时仅结束本次等待。子类重写等待方法或 whenComplete 时保留其原实现，其他 Dex 业务方法沿普通调用执行。需要 java.call。文件、网络、进程、反射和 load/loadLibrary 在执行前检查对应能力。Method.invoke/Constructor.newInstance/Field/可追溯 MethodHandle 继续核对实际目标，无法核验的句柄组合拒绝。标准 Future 阻塞方法经反射或 MethodHandle 转发须改用直接 Java.call，错误为 JAVA_FUTURE_WAIT_REQUIRES_DIRECT_CALL。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
     /** @permission 需要 java.call。 */
     /** @param target Java 对象或类句柄。 */
     /** @param methodName 方法名称。 */
@@ -10221,7 +10221,7 @@ declare module "@mcpe/bridge" {
   /** Android 主线程 UI 调度 API。普通 UI bridge 请求的 signal/timeoutMs 当前仅保留兼容形状。 */
   export interface AndroidUiApi {
     /** @side client。Android 构建已接入，服务端调用返回 CLIENT_ONLY_API。 */
-    /** 在 Android UI 线程调用公开方法，需 java.call。UI Runnable 显式携带本次能力副本，执行前按实际目标核对高风险能力。JS Promise 完成回调回到 Node 线程。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
+    /** 在 Android UI 线程调用公开方法，需 java.call。UI 入队后 Java executor 继续处理其他请求，Runnable 显式携带本次能力副本，入队和实际执行前均核对 Activity 可用状态及调用方存活。标准 CompletableFuture.get/join 共享普通 Java.call 的非阻塞完成路径。JS Promise 完成回调回到 Node 线程。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
     /** @permission 需要 java.call。 */
     /** @param target Activity 或其他 UI Java 对象。 */
     /** @param methodName 方法名称。 */
@@ -11438,6 +11438,7 @@ declare module "@mcpe/bridge" {
     /** @param options 普通 signal/timeoutMs 不取消已入队请求。 */
     getEffects(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEffectsSnapshot>;
     /** 添加或合并绑定实体的效果，需要服务端 world.write。 */
+    /** 提交前复核原实例/可写区块、效果定义和权限，允许实际效果 tick 的自然递减/到期与同区块移动。 */
     /** @param dimensionId 实体当前所在维度。 */
     /** @param effectId 原版整数 1..23 或已注册命名空间资源 ID。 */
     /** @param durationTicks 沿用玩家接口 1..1728000 tick。 */
@@ -11447,6 +11448,7 @@ declare module "@mcpe/bridge" {
     addEffect(dimensionId: DimensionId, effectId: EffectIdentifier, durationTicks: number, amplifier: number,
       showParticles: boolean, options?: RequestOptions): Promise<EntityEffectMutationResult>;
     /** 移除绑定实体的效果，不存在时 removed:false，需要服务端 world.write。 */
+    /** 复核原实例/可写区块、定义和权限，允许实际 tick 的自然到期，移除后重加使旧请求失效。 */
     /** @param dimensionId 实体当前所在维度。 */
     /** @param effectId 原版整数或已注册命名空间 ID。 */
     /** @param options before 可取消，普通 signal/timeoutMs 不取消请求。 */

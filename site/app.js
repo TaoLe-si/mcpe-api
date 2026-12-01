@@ -5287,7 +5287,7 @@ id: "mcpe.Entity.get",
     signature:
       "Game.entity.addEffect(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, effectId: EffectIdentifier, durationTicks: number, amplifier: number, showParticles: boolean, options?: RequestOptions): Promise<EntityEffectMutationResult>",
     description:
-      "调用 Mob::addEffect 添加或合并效果，保留原生可受影响判断、等级/持续时间合并、属性、粒子、NBT 与同步行为。effectId 接受原版整数 1..23 或已注册原版/动态命名空间 ID，durationTicks 沿用玩家接口的 1..1728000，amplifier 为 0..255。entity.effect.add.before/after 允许全部模组取消，20 个游戏 tick 超时默认拒绝。恢复时复核实体实例、维度与目标效果变更代次，并按该 Mob 实际效果 tick 校验剩余 duration。自然递减和到期允许继续，同效果刷新或移除后重加会拒绝旧请求。成功返回 gate 开始时 previous 与执行后 current.effect，合并已有项时 added:false。",
+      "调用 Mob::addEffect 添加或合并效果，保留原生可受影响判断、等级/持续时间合并、属性、粒子、NBT 与同步行为。effectId 接受原版整数 1..23 或已注册命名空间 ID，durationTicks 为 1..1728000，amplifier 为 0..255。before 后复核原实例、维度、可写区块、效果定义身份与权限，以及效果变更代数和实际效果 tick。自然递减、自然到期与同区块移动允许继续，同效果刷新或移除后重加会拒绝旧请求。成功返回 previous 和实际 current.effect，合并已有项时 added:false。",
     returns: "Promise<EntityEffectMutationResult>",
     thread: "Node -> 服务端游戏 tick 与 gate -> Node",
     async: "异步 · server only · world.write",
@@ -5303,7 +5303,7 @@ id: "mcpe.Entity.get",
     signature:
       "Game.entity.removeEffect(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, effectId: EffectIdentifier, options?: RequestOptions): Promise<EntityEffectMutationResult>",
     description:
-      "在服务端调用 Mob::removeEffect 移除效果并保留原生属性/粒子/同步回调。entity.effect.remove.before/after 复核目标实例、维度、效果变更代次和按实际效果 tick 递减的旧状态。gate 中自然到期允许完成，执行时不存在效果返回 removed:false。成功结果包含 previous、current.effectPresent 和 current.effect。",
+      "在服务端调用 Mob::removeEffect 并保留原生属性、粒子与同步回调。before 后复核原实例、维度、可写区块、效果定义身份和权限，以及效果变更代数和实际效果 tick。自然递减与到期允许继续，执行时不存在效果返回 removed:false。成功结果包含 previous 和实际 current.effectPresent/current.effect。",
     returns: "Promise<EntityEffectMutationResult>",
     thread: "Node -> 服务端游戏 tick 与 gate -> Node",
     async: "异步 · server only · world.write",
@@ -5329,7 +5329,7 @@ id: "mcpe.Entity.get",
     category: "oop",
     side: "server",
     signature: "mcpe.world(worldId).entity(entityId).addEffect(dimensionId: DimensionId, effectId: EffectIdentifier, durationTicks: number, amplifier: number, showParticles: boolean, options?: RequestOptions): Promise<EntityEffectMutationResult>",
-    description: "向绑定的 Mob/Player 添加或合并原版或动态效果，复用原生效果行为及 entity.effect.add.before/after，显式提供实体当前维度。",
+    description: "向绑定的 Mob/Player 添加或合并原版或动态效果，复用原生行为及 entity.effect.add.before/after。提交前复核原实例、可写区块、效果定义与权限，保留实际效果 tick 自然递减和到期，同区块移动允许继续。",
     returns: "Promise<EntityEffectMutationResult>",
     thread: "Node -> 服务端游戏 tick 与 gate -> Node",
     async: "异步 · server only · world.write",
@@ -5341,7 +5341,7 @@ id: "mcpe.Entity.get",
     category: "oop",
     side: "server",
     signature: "mcpe.world(worldId).entity(entityId).removeEffect(dimensionId: DimensionId, effectId: EffectIdentifier, options?: RequestOptions): Promise<EntityEffectMutationResult>",
-    description: "移除绑定实体的指定效果。自然到期与原本缺失都可成功返回 removed:false，目标效果刷新或重建时拒绝旧 gate 请求。",
+    description: "移除绑定实体的指定效果，提交前复核原实例、可写区块、效果定义与权限。自然到期与原本缺失都可成功返回 removed:false，效果刷新或重建时拒绝旧请求，同区块移动允许继续。",
     returns: "Promise<EntityEffectMutationResult>",
     thread: "Node -> 服务端游戏 tick 与 gate -> Node",
     async: "异步 · server only · world.write",
@@ -6558,14 +6558,14 @@ id: "mcpe.Entity.get",
     signature:
       "Java.call<T>(target: JavaObject | JavaClass, method: string, args?: readonly JavaValue[], options?: JavaCallOptions): Promise<T>",
     description:
-      "需要 java.call。调用首个参数匹配的公开方法。非公开实现类的实例方法沿同签名公开基类或接口调用，保留实际覆盖实现。业务字符串保留中文、emoji 和 NUL。JavaClass 转成实际 Class，JS 数组按目标元素类型递归转换，Object 中的数组为 Object[]，显式 JSONArray 参数保持 JSON 形状。Uint8Array 按视图范围复制成 byte[]，保留字节位模式。整数目标要求有限整数且在目标范围内。文件、网络、进程、反射和 Native 加载继续检查对应能力，反射转发复核实际目标。JavaCallOptions.thread 当前被忽略，需要主线程时使用 Android.ui.call。返回数组仍是 JavaObject 句柄。",
+      "需要 java.call。调用首个参数匹配的公开方法。标准 CompletableFuture.get()/join()/get(long,TimeUnit) 通过完成回调返回结果，释放串行 Java executor 处理其他请求。带超时 get 只结束本次等待，底层 Future 继续存活。子类重写等待或 whenComplete 时保留其原生实现，其他 Dex 业务方法沿普通调用执行。非公开实现类的实例方法沿公开基类或接口调用。业务字符串保留中文、emoji 和 NUL，JavaClass、递归数组与 Uint8Array 使用完整类型转换。文件、网络、进程、反射和 Native 加载继续检查对应能力。JavaCallOptions.thread 当前被忽略，需要主线程时使用 Android.ui.call。返回数组仍是 JavaObject 句柄。",
     returns: "Promise<T>",
     thread: "Node -> Java executor -> Node",
     async: "异步",
     errors:
-      "缺少能力返回 PERMISSION_NOT_DECLARED: 能力名。非有限数、循环或不可序列化值在 Node 拒绝，错误为 JAVA_ARGUMENT_NONFINITE/JAVA_ARGUMENT_CYCLE/JAVA_ARGUMENT_NOT_SERIALIZABLE。含 NUL 的记录键返回 JAVA_ARGUMENT_INVALID_KEY。非法字节、类或内部字符串编码参数返回 JAVA_BYTE_ARRAY_INVALID/JAVA_CLASS_ARGUMENT_INVALID/JAVA_STRING_ARGUMENT_INVALID，数组元素不匹配使方法不匹配。宿主管理成员、动态类定义和不可核验句柄按 JAVA_* 对应错误拒绝，跨模组对象返回 JAVA_HANDLE_NOT_OWNED。未匹配方法返回 JAVA_METHOD_NOT_FOUND，非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
+      "缺少能力返回 PERMISSION_NOT_DECLARED: 能力名。非有限数、循环或不可序列化值在 Node 拒绝，错误为 JAVA_ARGUMENT_NONFINITE/JAVA_ARGUMENT_CYCLE/JAVA_ARGUMENT_NOT_SERIALIZABLE。含 NUL 的记录键返回 JAVA_ARGUMENT_INVALID_KEY。非法字节、类或内部字符串编码参数返回 JAVA_BYTE_ARRAY_INVALID/JAVA_CLASS_ARGUMENT_INVALID/JAVA_STRING_ARGUMENT_INVALID。标准 Future 等待经反射或 MethodHandle 转发返回 JAVA_FUTURE_WAIT_REQUIRES_DIRECT_CALL，应直接 Java.call。get 超时或 Future 失败携带 Java 异常文本，模组卸载/宿主停止拒绝未完成等待并丢弃迟到结果。其他模组对象返回 JAVA_HANDLE_NOT_OWNED，未匹配方法返回 JAVA_METHOD_NOT_FOUND，非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
     example:
-      'type JavaObject = import("@mcpe/api").JavaObject;\n// mod.json permissions 声明 java.call 和 java.reflection。\nconst ReflectArray = await Java.type("java.lang.reflect.Array");\nconst StringType = await Java.type("java.lang.String");\nconst values = await Java.call<JavaObject>(ReflectArray, "newInstance", [StringType, 3]);\ntry {\n  await Java.call(ReflectArray, "set", [values, 0, "中文🙂"]);\n  console.log(await Java.call<string>(ReflectArray, "get", [values, 0]));\n} finally {\n  await Java.release(values);\n}',
+      'type JavaObject = import("@mcpe/api").JavaObject;\n// mod.json permissions 声明 java.call 和 java.reflection。\nconst ReflectArray = await Java.type("java.lang.reflect.Array");\nconst StringType = await Java.type("java.lang.String");\nconst values = await Java.call<JavaObject>(ReflectArray, "newInstance", [StringType, 3]);\ntry {\n  await Java.call(ReflectArray, "set", [values, 0, "中文🙂"]);\n  console.log(await Java.call<string>(ReflectArray, "get", [values, 0]));\n} finally {\n  await Java.release(values);\n}\n// 标准 Future 等待会释放 Java executor，后续 complete 可继续执行。\nconst Future = await Java.type("java.util.concurrent.CompletableFuture");\nconst future = await Java.construct(Future);\ntry {\n  const completed = Java.call<string>(future, "join");\n  await Java.call<boolean>(future, "complete", ["完成🙂"]);\n  console.log(await completed);\n} finally {\n  await Java.release(future);\n}',
   },
   {
     id: "Java.construct",
@@ -6634,12 +6634,12 @@ id: "mcpe.Entity.get",
     signature:
       "Android.ui.call<T>(target: JavaObject, method: string, args?: readonly JavaValue[], options?: RequestOptions): Promise<T>",
     description:
-      "需要 java.call。通过 Java executor 把公开方法调用投递到 Android 主线程，并显式携带调用方本次复制的能力集合。UI 执行前按实际方法和对象继续核对文件、网络、进程、反射及 Native 加载能力，完成后回到 Node。需要客户端表面。",
+      "需要 java.call。通过 Java executor 把公开方法调用投递到 Android 主线程，入队后 Java executor 继续处理其他请求。Runnable 显式携带本次能力集合，入队与实际执行前检查 Activity 可用状态和调用方 token，执行时按实际目标核对高风险能力。普通值或对象结果异步完成原 Promise，标准 CompletableFuture.get/join 继续走完成回调。需要客户端表面。",
     returns: "Promise<T>",
     thread: "Node -> Java executor -> Android UI -> Node",
     async: "异步",
     errors:
-      "Activity 不可用时返回 JAVA_ACTIVITY_UNAVAILABLE，句柄失效返回 JAVA_HANDLE_INVALID，句柄属于其他模组返回 JAVA_HANDLE_NOT_OWNED；未找到公开方法时返回 JAVA_METHOD_NOT_FOUND，Java UI 方法抛错时返回异常文本。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
+      "Activity 缺失、正在结束或已销毁时返回 JAVA_ACTIVITY_UNAVAILABLE。句柄失效返回 JAVA_HANDLE_INVALID，其他模组句柄返回 JAVA_HANDLE_NOT_OWNED。模组卸载或宿主停止撤销尚未执行或完成的请求，迟到 Runnable 无法恢复旧 token。未找到公开方法返回 JAVA_METHOD_NOT_FOUND，Java UI 方法抛错携带异常文本。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
     example:
       'if (!(await Runtime.hasClientSurface())) throw new Error("CLIENT_ONLY_API");\nconst activity = await Android.getActivity();\nawait Android.ui.call(activity, "setVolumeControlStream", [3]);',
   },
