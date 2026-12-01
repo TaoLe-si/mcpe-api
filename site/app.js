@@ -6933,7 +6933,7 @@ id: "mcpe.Entity.get",
     signature:
       "Storage.get<T extends JsonValue>(key: string, options?: RequestOptions): Promise<T | null>",
     description:
-      "在 Storage worker 中读取当前模组隔离目录的 JSON 键。键必须为非空且 UTF-8 编码后不超过 512 字节，不能含 NUL。键不存在时返回 null，数据不会跨模组共享。",
+      "在 Storage worker 中读取当前模组隔离目录的 JSON 键。返回值完整保留保存时的 JSON 字符串、对象字段名与有限数值，包括业务值中的 NUL。顶层键必须为非空有效 UTF-8，编码后不超过 512 字节且不能含 NUL。键不存在时返回 null，数据按模组命名空间保存。",
     returns: "Promise<T | null>",
     thread: "Storage worker -> Node",
     async: "异步",
@@ -6947,13 +6947,13 @@ id: "mcpe.Entity.get",
     signature:
       "Storage.set<T extends JsonValue>(key: string, value: T, options?: RequestOptions): Promise<void>",
     description:
-      "保存 JSON 值。键必须为非空且 UTF-8 编码后不超过 512 字节，不能含 NUL。单个值序列化后最多 1 MiB，命名空间文档最多 4 MiB。Storage worker 先写入同目录临时文件，再重命名提交。",
+      "保存 JSON 值。业务值按 JS JSON.stringify 的 JSON 语义复制，-0 保存为 0。字符串和嵌套对象字段名完整保留 NUL、中文、emoji 与孤立 UTF-16 单元，有限数字保留该次 JSON 序列化的数值。顶层键必须为非空有效 UTF-8，编码后不超过 512 字节且不能含 NUL。单个值序列化后最多 1 MiB，命名空间文档最多 4 MiB。Storage worker 先写入同目录临时文件，再重命名提交，文件继续使用普通 JSON 对象。",
     returns: "Promise<void>",
     thread: "Storage worker -> Node",
     async: "异步",
     errors:
       "需要 storage.write。键无效返回 STORAGE_INVALID_KEY，值序列化后超过 1 MiB 返回 STORAGE_VALUE_TOO_LARGE，文档超过 4 MiB 返回 STORAGE_DOCUMENT_TOO_LARGE。读取、写入或提交失败分别返回 STORAGE_OPEN_FAILED、STORAGE_WRITE_FAILED、STORAGE_COMMIT_FAILED；文档损坏返回 STORAGE_DOCUMENT_CORRUPT，worker 异常返回 STORAGE_TASK_EXCEPTION。宿主停止或模组代数失效分别返回 ENGINE_STOPPING、MOD_GENERATION_EXPIRED。Storage worker 队列容量不设上限。",
-    example: 'await Storage.set("settings", { sound: true });',
+    example: 'const value = { text: "前缀\\u0000中文🙂", precise: 0.12345678901234566 };\nawait Storage.set("settings", value);',
   },
   {
     id: "Storage.remove",
@@ -6988,7 +6988,7 @@ id: "mcpe.Entity.get",
     signature:
       "Storage.compareAndSet(key: string, expected: JsonValue | undefined, replacement: JsonValue | undefined, options?: RequestOptions): Promise<StorageCompareAndSetResult>",
     description:
-      "在同一次 Storage worker 请求内读取、比较并替换当前模组的一个键。expected=undefined 匹配缺失键，expected=null 匹配实际保存的 JSON null；replacement=undefined 删除键。JSON 对象按字段和值比较，字段顺序忽略，数组保留顺序，数字按 JSON 数值比较。返回 applied 和 current:{found,value}，成功时 current 为提交后的值，比较失败时 current 为当时的值。依据返回值重试可完成并发读改写。预期值和替换值在调用时复制。",
+      "在同一次 Storage worker 请求内读取、比较并替换当前模组的一个键。expected=undefined 匹配缺失键，expected=null 匹配实际保存的 JSON null；replacement=undefined 删除键。JSON 对象按字段和值比较，字段顺序忽略，数组保留顺序，数字按 JSON 数值比较，布尔值与数字分别比较。返回 applied 和 current:{found,value}，成功时 current 为提交后的值，比较失败时 current 为当时的值。依据返回值重试可完成并发读改写。预期值和替换值在调用时按 Storage.set 的 JSON 语义复制。",
     returns: "Promise<StorageCompareAndSetResult>",
     thread: "Node -> Storage worker 原子比较与文件提交 -> Node",
     async: "异步 · both · storage.write",
@@ -9273,12 +9273,12 @@ apiEntries.push(
     "id": "mcpe.Storage.set",
     "category": "oop",
     "signature": "mcpe.storage.set<T extends JsonValue>(key: string, value: T, options?: RequestOptions): Promise<void>",
-    "description": "通过当前模组的 Storage 包装调用。保存 JSON 值。键必须为非空且 UTF-8 编码后不超过 512 字节，不能含 NUL。单个值序列化后最多 1 MiB，命名空间文档最多 4 MiB。Storage worker 先写入同目录临时文件，再重命名提交。",
+    "description": "通过当前模组的 Storage 包装调用。业务值按 JS JSON.stringify 的 JSON 语义复制，-0 保存为 0。字符串和嵌套对象字段名完整保留 NUL、中文、emoji 与孤立 UTF-16 单元，有限数字保留该次 JSON 序列化的数值。顶层键为非空有效 UTF-8，编码后最多 512 字节且不能含 NUL。单值最多 1 MiB，文档最多 4 MiB，沿同一 Storage worker 原子文件提交。",
     "returns": "Promise<void>",
     "thread": "Storage worker -> Node",
     "async": "异步",
     "errors": "需要 storage.write。键无效返回 STORAGE_INVALID_KEY，值序列化后超过 1 MiB 返回 STORAGE_VALUE_TOO_LARGE，文档超过 4 MiB 返回 STORAGE_DOCUMENT_TOO_LARGE。读取、写入或提交失败分别返回 STORAGE_OPEN_FAILED、STORAGE_WRITE_FAILED、STORAGE_COMMIT_FAILED；文档损坏返回 STORAGE_DOCUMENT_CORRUPT，worker 异常返回 STORAGE_TASK_EXCEPTION。宿主停止或模组代数失效分别返回 ENGINE_STOPPING、MOD_GENERATION_EXPIRED。Storage worker 队列容量不设上限。 模组卸载后新调用返回 MOD_UNLOADED。",
-    "example": "await mcpe.storage.set(\"settings\", { sound: true, volume: 0.8 });",
+    "example": "const value = { text: \"前缀\\u0000中文🙂\", precise: 0.12345678901234566 };\nawait mcpe.storage.set(\"settings\", value);",
     "side": "both"
   },
   {
@@ -9310,7 +9310,7 @@ apiEntries.push(
     "category": "oop",
     "side": "both",
     "signature": "mcpe.storage.compareAndSet(key: string, expected: JsonValue | undefined, replacement: JsonValue | undefined, options?: RequestOptions): Promise<StorageCompareAndSetResult>",
-    "description": "通过当前模组的 Storage 包装调用。在同一次 Storage worker 请求内读取、比较并替换当前模组的一个键。expected=undefined 匹配缺失键，expected=null 匹配实际保存的 JSON null；replacement=undefined 删除键。JSON 对象按字段和值比较，字段顺序忽略，数组保留顺序，数字按 JSON 数值比较。返回 applied 和 current:{found,value}，成功时 current 为提交后的值，比较失败时 current 为当时的值。依据返回值重试可完成并发读改写。预期值和替换值在调用时复制。",
+    "description": "通过当前模组的 Storage 包装调用。在同一次 Storage worker 请求内读取、比较并替换当前模组的一个键。expected=undefined 匹配缺失键，expected=null 匹配实际保存的 JSON null；replacement=undefined 删除键。JSON 对象按字段和值比较，字段顺序忽略，数组保留顺序，数字按 JSON 数值比较，布尔值与数字分别比较。返回 applied 和 current:{found,value}，成功时 current 为提交后的值，比较失败时 current 为当时的值。预期值和替换值在调用时按 Storage.set 的 JSON 语义复制。",
     "returns": "Promise<StorageCompareAndSetResult>",
     "thread": "Node -> Storage worker 原子比较与文件提交 -> Node",
     "async": "异步 · both · storage.write",

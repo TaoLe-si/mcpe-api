@@ -10773,7 +10773,7 @@ declare module "@mcpe/bridge" {
         readonly key: string;
         /** JSON 值副本，序列化后最多 1 MiB。 */
         readonly value: JsonValue;
-        /** 对批次开始时的值进行结构比较，对象键顺序忽略，数组顺序保留。 */
+        /** 对批次开始时的值进行结构比较，对象键顺序忽略，数组顺序保留，布尔值与数字分别比较。 */
         readonly expected?: JsonValue | undefined;
       }
     | {
@@ -10794,7 +10794,7 @@ declare module "@mcpe/bridge" {
     readonly current: readonly StorageBatchEntry[];
   }
 
-  /** 当前模组隔离 JSON 存储 API。普通 Storage 请求的 signal/timeoutMs 当前不取消已入队操作。 */
+  /** 当前模组隔离 JSON 存储 API。业务值按 JS JSON.stringify 的 JSON 语义复制，-0 保存为 0。字符串及嵌套对象字段名保留 NUL、中文、emoji 和孤立 UTF-16 单元，有限数字保留该次 JSON 序列化的数值。普通 Storage 请求的 signal/timeoutMs 当前不取消已入队操作。 */
   export interface StorageApi {
     /** @side both。服务端和客户端使用不同的模组数据根目录，不自动同步。 */
     /** 读取一个模组私有键。 */
@@ -10827,7 +10827,7 @@ declare module "@mcpe/bridge" {
     /** 在同一次 Storage worker 请求内比较并替换键，返回 applied 和当前状态。 */
     /** @side both。需要 storage.write，服务端与客户端存储分别保存。 */
     /** @param key 非空键，UTF-8 编码后最多 512 字节，不能含 NUL。 */
-    /** @param expected 预期 JSON 值，undefined 匹配缺失键，null 匹配实际保存的 JSON null。对象按字段和值比较，数组保留顺序，数字按 JSON 数值比较。 */
+    /** @param expected 预期 JSON 值，undefined 匹配缺失键，null 匹配实际保存的 JSON null。对象按字段和值比较，数组保留顺序，数字按 JSON 数值比较，布尔值与数字分别比较。 */
     /** @param replacement 匹配后保存的 JSON 值，undefined 删除键。预期与替换值均须在序列化后不超过 1 MiB，文档最多 4 MiB。 */
     /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
     compareAndSet(key: string, expected: JsonValue | undefined, replacement: JsonValue | undefined,
@@ -12381,7 +12381,7 @@ declare module "@mcpe/bridge" {
     showSystemMessage(worldId: WorldId, text: string, playerId?: PlayerId | null, options?: RequestOptions): Promise<UiTargetTextResult>;
   }
 
-  /** 面向对象存储包装。键仍限定在当前模组命名空间。 */
+  /** 面向对象存储包装。键限定在当前模组命名空间。业务 JSON 的字符串、对象字段名与有限数字沿 StorageApi 的相同语义保留，-0 按 JS JSON 序列化保存为 0。 */
   export interface Storage {
     /** 所有方法均在 Storage worker 执行，命名空间固定为当前模组。键 UTF-8 编码后最多 512 字节且不能含 NUL，单值 JSON 序列化后最多 1 MiB，存储文档最多 4 MiB。模组卸载后新请求以 MOD_UNLOADED 拒绝，已排队请求由 generation 校验结束。 */
     /** @param key 非空存储键，UTF-8 编码后最多 512 字节，不能包含 NUL。 */
@@ -12399,7 +12399,7 @@ declare module "@mcpe/bridge" {
     clear(options?: RequestOptions): Promise<void>;
     /** 原子比较并替换当前模组的一个键，需要 storage.write，允许 both。 */
     /** @param key 非空键，UTF-8 编码后最多 512 字节，不能含 NUL。 */
-    /** @param expected 预期 JSON 值，undefined 表示缺失，null 表示已保存的 JSON null。 */
+    /** @param expected 预期 JSON 值，undefined 表示缺失，null 表示已保存的 JSON null。对象字段顺序忽略，数组保留顺序，布尔值与数字分别比较。 */
     /** @param replacement 新 JSON 值，undefined 表示删除。单值最多 1 MiB，文档最多 4 MiB。 */
     /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
     compareAndSet(key: string, expected: JsonValue | undefined, replacement: JsonValue | undefined,
