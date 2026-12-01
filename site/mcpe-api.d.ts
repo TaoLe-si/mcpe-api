@@ -1654,7 +1654,9 @@ declare module "@mcpe/bridge" {
     readonly nativeDimensionId: number;
     /** 原生或自定义掉落实体的资源 ID。 */
     readonly type: string;
-    readonly item: ItemSnapshot;
+    /** false 表示历史 Item 尚未解析，原始 NBT 保留且自然计时、拾取和客户端生成暂停。 */
+    readonly itemAvailable: boolean;
+    readonly item: ItemSnapshot | null;
     /** 有符号原生年龄，正常实体 tick 增加 1，到 INT_MAX 后饱和。 */
     readonly ageTicks: number;
     /** 原生移除阈值。每次实体 tick 增加年龄后比较 ageTicks >= lifetimeTicks。Age 和 Lifetime 使用 Int NBT 保存。 */
@@ -5795,6 +5797,8 @@ declare module "@mcpe/bridge" {
     readonly hasRespawnPosition?: boolean;
     /** Player 提供。false 表示背包历史物品尚未解析，原始 Inventory 保留且背包读写与转移暂停。 */
     readonly inventoryAvailable?: boolean;
+    /** ItemEntity 提供。false 表示历史独立 Item 尚未解析，详细状态可从 getItemState 读取。 */
+    readonly itemAvailable?: boolean;
     /** 实体当前是否存活。 */
     readonly alive: boolean;
     /** Entity::isRemoved() 的实例状态；与 alive 分开表示。 */
@@ -7303,7 +7307,7 @@ declare module "@mcpe/bridge" {
     /** @param visible 是否显示名称标签。 */
     /** @param options 调用选项。事件 gate 超时以游戏 tick 计，普通 RequestOptions.signal/timeoutMs 不取消入队操作。 */
     setNameTagVisible(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, visible: boolean, options?: RequestOptions): Promise<EntityWriteResult>;
-    /** 设置 Mob/Player 潜行状态。仅 Mob 子类有效；通过 entity.sneaking.set.before/after gate，并在游戏线程重新检查世界代数、维度与旧状态。 */
+    /** 设置 Mob/Player 潜行状态。通过 entity.sneaking.set.before/after，复核世界代数、原实体与区块实例、玩家可用性和旧状态。 */
     /** @side both。需要 world.write；客户端结果仅反映本地 Level。 */
     /** @param worldId 世界标识。 */
     /** @param entityId 实体十进制 EntityUniqueID。 */
@@ -7311,7 +7315,7 @@ declare module "@mcpe/bridge" {
     /** @param sneaking 是否潜行。 */
     /** @param options before gate 的异步等待选项。普通 timeoutMs/signal 不取消已入队请求。 */
     setSneaking(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, sneaking: boolean, options?: RequestOptions): Promise<EntitySneakingMutationResult>;
-    /** 设置 Mob/Player 疾跑状态。仅 Mob 子类有效；通过 entity.sprinting.set.before/after gate，执行时复核旧状态。 */
+    /** 设置 Mob/Player 疾跑状态。复核原实例、区块、旧标志及移动速度属性的代数、默认值、范围与完整 modifier，预检有限计算后调用原生 setSprinting。 */
     /** @side both。需要 world.write；客户端结果仅反映本地 Level。 */
     /** @param worldId 世界标识。 */
     /** @param entityId 实体十进制 EntityUniqueID。 */
@@ -8190,6 +8194,8 @@ declare module "@mcpe/bridge" {
       readonly customStateAvailable?: boolean;
       /** 原生 Container 方块实体提供。false 表示历史 Items 与当前物品注册或槽布局不兼容，原始列表保留，容器访问与自动化暂停。 */
       readonly itemsAvailable?: boolean;
+      /** 展示框提供。false 表示独立 Item 或附属资料尚未解析，原始 NBT 保留且拒绝替换/旋转。 */
+      readonly itemAvailable?: boolean;
       /** 自定义方块实体提供。true 表示已声明且完整恢复的容器可用；false 时省略 container，历史未解析物品仍保存在原始 NBT 中。 */
       readonly containerAvailable?: boolean;
       readonly customState?: BlockEntityCustomState;
@@ -11150,13 +11156,13 @@ declare module "@mcpe/bridge" {
     /** @param visible 是否显示名称标签。 */
     /** @param options 普通宿主写请求入队后不支持通过 signal/timeoutMs 中断；before 事件 gate 仍可取消。 */
     setNameTagVisible(dimensionId: DimensionId, visible: boolean, options?: RequestOptions): Promise<EntityWriteResult>;
-    /** 设置 Mob/Player 的潜行状态。对象必须为 Mob；before gate 可取消，旧状态在恢复执行时会重新检查。 */
+    /** 设置 Mob/Player 的潜行状态。before 可取消，提交时复核原实体和区块实例、玩家可用性和旧状态。 */
     /** @side both。需要 world.write；客户端结果仅表示本地 Level 写入。 */
     /** @param dimensionId 实体当前所在维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param sneaking 是否潜行。 */
     /** @param options 普通 signal/timeoutMs 不取消已入队写入，事件 gate 可取消。 */
     setSneaking(dimensionId: DimensionId, sneaking: boolean, options?: RequestOptions): Promise<EntitySneakingMutationResult>;
-    /** 设置 Mob/Player 疾跑状态，旧状态在异步写入恢复时复核。非 Mob 会返回 ENTITY_NOT_MOB。 */
+    /** 设置 Mob/Player 疾跑状态。before 复核原实体与区块、旧标志及完整移动速度属性和附加代数，预检有限计算后保留原生速度 modifier 效果。 */
     /** @side both。需要 world.write；客户端结果只表示本地 Level 写入。 */
     /** @param dimensionId 实体当前所在维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param sprinting 是否疾跑。 */

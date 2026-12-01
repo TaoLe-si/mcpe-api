@@ -948,12 +948,12 @@ const apiEntries = [
     category: "oop",
     side: "server",
     signature: "entity.getItemState(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityItemState>",
-    description: "读取活动 ItemEntity 的真实服务端状态，包含完整物品、年龄、寿命、剩余寿命、拾取延迟、抛出计时、来源和健康值。维度使用资源 ID，并保留 nativeDimensionId。remainingLifetimeTicks 为 max(lifetimeTicks - ageTicks, 0)，可能超过 INT_MAX。新版客户端等待服务端移除包，旧客户端可能按本地默认 6000 tick 提前消失。",
+    description: "读取活动 ItemEntity 的真实服务端状态，包含完整物品、年龄、寿命、剩余寿命、拾取延迟、抛出计时、来源和健康值。维度使用资源 ID，并保留 nativeDimensionId。remainingLifetimeTicks 为 max(lifetimeTicks - ageTicks, 0)，可能超过 INT_MAX。新版客户端等待服务端移除包，旧客户端可能按本地默认 6000 tick 提前消失。 历史 Item 未解析时返回 itemAvailable=false、item=null，原始 NBT 保留；自然 tick、年龄/拾取计时、伤害与客户端生成暂停，兼容定义恢复后重新载入恢复原值。",
     returns: "Promise<EntityItemState>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
     errors: "需要 world.read。非 ItemEntity 返回 ITEM_ENTITY_REQUIRED，目标、维度、区块及完整物品快照不可用时按对应错误拒绝。客户端返回 SERVER_ONLY_API。",
-    example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [drop] = await world.queryEntities({ type: \"minecraft:item\", limit: 1 });\nif (drop) {\n  const item = await world.entity(drop.id).getItemState(drop.dimensionId);\n  console.log(item.item.id, item.ageTicks, item.remainingLifetimeTicks);\n}",
+    example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [drop] = await world.queryEntities({ type: \"minecraft:item\", limit: 1 });\nif (drop) {\n  const item = await world.entity(drop.id).getItemState(drop.dimensionId);\n  console.log(item.itemAvailable, item.item?.id, item.ageTicks, item.remainingLifetimeTicks);\n}",
   },
   {
     id: "mcpe.Entity.setItemAgeTicks",
@@ -964,7 +964,7 @@ const apiEntries = [
     returns: "Promise<EntityItemLifetimeMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only · before 最多 20 游戏 tick",
-    errors: "需要 world.write。OOP 对非整数或超出 int 范围的 ticks 同步抛 RangeError。目标和原生状态变化按对应 ITEM_ENTITY_REQUIRED、ENTITY_*、CHUNK_NOT_LOADED 或 ITEM_SNAPSHOT_UNAVAILABLE 错误拒绝，before 可取消，超时拒绝。",
+    errors: "需要 world.write。OOP 对非整数或超出 int 范围的 ticks 同步抛 RangeError。目标和原生状态变化按对应 ITEM_ENTITY_REQUIRED、ENTITY_*、CHUNK_NOT_LOADED 或 ITEM_SNAPSHOT_UNAVAILABLE 错误拒绝，before 可取消，超时拒绝。 历史 Item 未解析时返回 ITEM_DATA_UNRESOLVED，保留原值直到兼容定义恢复。",
     example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [drop] = await world.queryEntities({ type: \"minecraft:item\", limit: 1 });\nif (drop) {\n  const result = await world.entity(drop.id).setItemAgeTicks(drop.dimensionId, 0);\n  console.log(result.changed, result.current.ageTicks);\n}",
   },
   {
@@ -976,7 +976,7 @@ const apiEntries = [
     returns: "Promise<EntityItemLifetimeMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only · before 最多 20 游戏 tick",
-    errors: "需要 world.write。OOP 对非整数、负数或超出 INT_MAX 的 ticks 同步抛 RangeError。等待期间改值后还原、重载、完整物品、实体或区块变化会拒绝，before 可取消，超时拒绝。",
+    errors: "需要 world.write。OOP 对非整数、负数或超出 INT_MAX 的 ticks 同步抛 RangeError。等待期间改值后还原、重载、完整物品、实体或区块变化会拒绝，before 可取消，超时拒绝。 历史 Item 未解析时返回 ITEM_DATA_UNRESOLVED，保留原值直到兼容定义恢复。",
     example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [drop] = await world.queryEntities({ type: \"minecraft:item\", limit: 1 });\nif (drop) {\n  const result = await world.entity(drop.id).setItemLifetimeTicks(drop.dimensionId, 120000);\n  console.log(result.changed, result.current.remainingLifetimeTicks);\n}",
   },
   {
@@ -988,7 +988,7 @@ const apiEntries = [
     returns: "Promise<EntityPickupDelayMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。ticks 为 0..2147483647 整数，非 ItemEntity 返回 ITEM_ENTITY_REQUIRED，相关状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
+    errors: "需要 world.write。ticks 为 0..2147483647 整数，非 ItemEntity 返回 ITEM_ENTITY_REQUIRED，相关状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。 历史 Item 未解析时返回 ITEM_DATA_UNRESOLVED，保留原值直到兼容定义恢复。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:item\", limit: 1 });\nif (subject) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setItemPickupDelay(subject.dimensionId, 40);\n  console.log(result.current.pickupDelayTicks);\n}",
   },
   {
@@ -1032,11 +1032,11 @@ const apiEntries = [
     category: "oop",
     side: "both",
     signature: "entity.setSprinting(dimensionId: DimensionId, sprinting: boolean, options?: RequestOptions): Promise<EntitySprintingMutationResult>",
-    description: "设置 Mob 或 Player 的疾跑状态。entity.sprinting.set.before/after 复核原实例、当前维度和原标志后调用原生 setter。",
+    description: "设置 Mob 或 Player 的疾跑状态。entity.sprinting.set.before/after 复核原实体和区块实例、当前维度、旧标志，以及移动速度属性的附加代数、默认值、范围、当前值与完整 modifier。原生疾跑 modifier 增删计算通过有限值预检后再调用 Mob::setSprinting，保留原生速度效果。",
     returns: "Promise<EntitySprintingMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · side both",
-    errors: "需要 world.write。非 Mob、维度不符按对应 ENTITY_* 错误拒绝，旧状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
+    errors: "需要 world.write。非 Mob、维度或可用性不符按对应实体错误拒绝，区块不可用返回 CHUNK_NOT_LOADED，旧状态或移动速度属性变化返回 ENTITY_STATE_CHANGED。计算溢出返回 ATTRIBUTE_MODIFIER_CALCULATION_OVERFLOW，before 可取消，20 游戏 tick 超时拒绝。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setSprinting(subject.dimensionId, true);\n  console.log(result.current.sprinting, result.authoritative);\n}",
   },
   {
@@ -5063,12 +5063,12 @@ const apiEntries = [
     signature:
       "Game.entity.setSprinting(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, sprinting: boolean, options?: RequestOptions): Promise<EntitySprintingMutationResult>",
     description:
-      "在游戏 tick 设置 Mob/Player 疾跑状态。目标必须是 Mob 子类，包含 Player。有效目标会派发 entity.sprinting.set.before，载荷含请求值及 current.sprinting；恢复执行时复核世界代数、实体、维度与旧状态。",
+      "在游戏 tick 设置 Mob/Player 疾跑状态，支持 Level 持有的玩家。entity.sprinting.set.before 提供请求值和 current.sprinting，恢复时复核世界代数、原实体和区块实例、维度、旧标志与完整移动速度属性。属性附加代数、默认值、范围、当前值或 modifier 变化都会使旧请求失效。原生疾跑 modifier 计算通过有限值预检后调用 Mob::setSprinting，保留原生速度效果，after 报告实际结果。",
     returns: "Promise<EntitySprintingMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both · world.write",
     errors:
-      "需要 world.write。无效维度返回 DIMENSION_NOT_FOUND，实体不存在返回 ENTITY_NOT_FOUND，非 Mob 返回 ENTITY_NOT_MOB，维度不匹配返回 ENTITY_DIMENSION_MISMATCH。gate 期间旧值变化返回 ENTITY_STATE_CHANGED；before 取消或超时返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。",
+      "需要 world.write。无效维度、目标缺失、非 Mob 或维度不符按对应实体错误拒绝。区块不可用返回 CHUNK_NOT_LOADED，旧标志或完整移动速度属性变化返回 ENTITY_STATE_CHANGED，原生 modifier 计算溢出返回 ATTRIBUTE_MODIFIER_CALCULATION_OVERFLOW。before 取消或超时返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [mob] = await Game.entity.query(connection.worldId, { type: "minecraft:zombie", limit: 1 });\nif (mob) {\n  const result = await Game.entity.setSprinting(connection.worldId, mob.id, mob.dimensionId, true);\n  console.log(result.current.sprinting, result.authoritative);\n}',
   },
@@ -5357,7 +5357,7 @@ const apiEntries = [
     category: "game",
     side: "server",
     signature: "Game.entity.getItemState(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityItemState>",
-    description: "在服务端游戏线程读取活动 ItemEntity 的完整物品、原生年龄与寿命、剩余寿命、拾取延迟、抛出计时、来源和健康值。目标维度须显式传入，可使用原版或已创建自定义维度。返回服务端实际状态，remainingLifetimeTicks 为 max(lifetimeTicks - ageTicks, 0)，原生 sourceEntityId 的 0 等哨兵值原样保留。新版客户端等待服务端移除包，旧客户端可能按本地默认 6000 tick 提前消失。",
+    description: "在服务端游戏线程读取活动 ItemEntity 的完整物品、原生年龄与寿命、剩余寿命、拾取延迟、抛出计时、来源和健康值。目标维度须显式传入，可使用原版或已创建自定义维度。返回服务端实际状态，remainingLifetimeTicks 为 max(lifetimeTicks - ageTicks, 0)，原生 sourceEntityId 的 0 等哨兵值原样保留。新版客户端等待服务端移除包，旧客户端可能按本地默认 6000 tick 提前消失。 历史 Item 未解析时返回 itemAvailable=false、item=null，原始 NBT 保留；自然 tick、年龄/拾取计时、伤害与客户端生成暂停，兼容定义恢复后重新载入恢复原值。",
     returns: "Promise<EntityItemState>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only · world.read",
@@ -5373,7 +5373,7 @@ const apiEntries = [
     returns: "Promise<EntityItemLifetimeMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only · world.write",
-    errors: "年龄非法返回 ITEM_AGE_OUT_OF_RANGE。目标、维度、权限及区块错误沿对应实体错误拒绝，旧态变化返回 ENTITY_STATE_CHANGED。before 取消、20 游戏 tick 超时或生命周期失效返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT 或 EVENT_GATE_STALE。",
+    errors: "年龄非法返回 ITEM_AGE_OUT_OF_RANGE。目标、维度、权限及区块错误沿对应实体错误拒绝，旧态变化返回 ENTITY_STATE_CHANGED。before 取消、20 游戏 tick 超时或生命周期失效返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT 或 EVENT_GATE_STALE。 历史 Item 未解析时返回 ITEM_DATA_UNRESOLVED，保留原值直到兼容定义恢复。",
     example: 'if (!await Runtime.isServer()) throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [drop] = await Game.entity.query(connection.worldId, { type: "minecraft:item", limit: 1 });\nif (drop) {\n  const result = await Game.entity.setItemAgeTicks(connection.worldId, drop.id, drop.dimensionId, 0);\n  console.log(result.changed, result.current.ageTicks);\n}',
   },
   {
@@ -5385,7 +5385,7 @@ const apiEntries = [
     returns: "Promise<EntityItemLifetimeMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only · world.write",
-    errors: "寿命非法返回 ITEM_LIFETIME_OUT_OF_RANGE。目标必须为活动 ItemEntity，客户端返回 SERVER_ONLY_API。完整物品快照不可用返回 ITEM_SNAPSHOT_UNAVAILABLE，相关旧态变化返回 ENTITY_STATE_CHANGED。before 可取消，20 游戏 tick 超时拒绝。",
+    errors: "寿命非法返回 ITEM_LIFETIME_OUT_OF_RANGE。目标必须为活动 ItemEntity，客户端返回 SERVER_ONLY_API。完整物品快照不可用返回 ITEM_SNAPSHOT_UNAVAILABLE，相关旧态变化返回 ENTITY_STATE_CHANGED。before 可取消，20 游戏 tick 超时拒绝。 历史 Item 未解析时返回 ITEM_DATA_UNRESOLVED，保留原值直到兼容定义恢复。",
     example: 'if (!await Runtime.isServer()) throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [drop] = await Game.entity.query(connection.worldId, { type: "minecraft:item", limit: 1 });\nif (drop) {\n  const result = await Game.entity.setItemLifetimeTicks(connection.worldId, drop.id, drop.dimensionId, 120000);\n  console.log(result.changed, result.current.remainingLifetimeTicks);\n}',
   },
   {
@@ -5400,7 +5400,7 @@ const apiEntries = [
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "客户端调用返回 SERVER_ONLY_API。需要 world.write。参数格式错误返回 INVALID_OPERATION_ARGUMENTS，ticks 非非负整数或超出 0..2147483647 返回 INVALID_PICKUP_DELAY。目标不存在、类型或维度不符、region 不可用按对应 ENTITY_*、ITEM_ENTITY_REQUIRED 或 DIMENSION_NOT_FOUND 错误拒绝。区块未加载、只读或未完成后处理返回 CHUNK_NOT_LOADED，完整物品快照不可用返回 ITEM_SNAPSHOT_UNAVAILABLE。旧值、计时变更代数或原实例变化返回 ENTITY_STATE_CHANGED。取消、超时和生命周期失效返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT 或 EVENT_GATE_STALE。",
+      "客户端调用返回 SERVER_ONLY_API。需要 world.write。参数格式错误返回 INVALID_OPERATION_ARGUMENTS，ticks 非非负整数或超出 0..2147483647 返回 INVALID_PICKUP_DELAY。目标不存在、类型或维度不符、region 不可用按对应 ENTITY_*、ITEM_ENTITY_REQUIRED 或 DIMENSION_NOT_FOUND 错误拒绝。区块未加载、只读或未完成后处理返回 CHUNK_NOT_LOADED，完整物品快照不可用返回 ITEM_SNAPSHOT_UNAVAILABLE。旧值、计时变更代数或原实例变化返回 ENTITY_STATE_CHANGED。取消、超时和生命周期失效返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT 或 EVENT_GATE_STALE。 历史 Item 未解析时返回 ITEM_DATA_UNRESOLVED，保留原值直到兼容定义恢复。",
     example:
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [drop] = await Game.entity.query(connection.worldId, { type: "minecraft:item", limit: 1 });\nif (drop) {\n  const result = await Game.entity.setItemPickupDelay(connection.worldId, drop.id, drop.dimensionId, 40);\n  console.log(result.pickupDelayTicks, result.current.item, result.current.tick);\n}',
   },
@@ -5552,7 +5552,7 @@ const apiEntries = [
     signature:
       "Game.blockEntity.get(worldId: WorldId, dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<BlockEntitySnapshot>",
     description:
-      "读取指定维度的方块实体数据副本。自定义实体的 type 为其命名空间 ID，data.customState 为 typed NBT compound。配置原生容器时，data.container 提供容量和按索引排列的槽位，空槽为 null。自定义资料分别提供 customStateAvailable 和 containerAvailable，历史定义不兼容时对应字段为 false 并省略 section，原始 NBT 保留，兼容定义恢复后重新载入可恢复。原生 Container 的 itemsAvailable=false 表示历史库存尚未解析，Items 不展开，开箱与自动化暂停。dimensionId 必须显式传入。",
+      "读取指定维度的方块实体数据副本。自定义实体的 type 为其命名空间 ID，data.customState 为 typed NBT compound。配置原生容器时，data.container 提供容量和按索引排列的槽位，空槽为 null。自定义资料分别提供 customStateAvailable 和 containerAvailable，历史定义不兼容时对应字段为 false 并省略 section，原始 NBT 保留，兼容定义恢复后重新载入可恢复。原生 Container 的 itemsAvailable=false 表示历史库存尚未解析，Items 不展开，开箱与自动化暂停。展示框的 itemAvailable=false 表示独立 Item 尚未解析，原始 Item、旋转与掉率 Tag 保留并拒绝替换或旋转。dimensionId 必须显式传入。",
     returns: "Promise<BlockEntitySnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
@@ -9368,7 +9368,7 @@ apiEntries.push(
     side: "both",
     status: "implemented",
     signature: "blockEntity.get(options?: RequestOptions): Promise<BlockEntitySnapshot>",
-    description: "读取指定维度的方块实体数据副本。自定义实体的 type 为其命名空间 ID，data.customState 为 typed NBT compound。配置原生容器时，data.container 提供容量和按索引排列的槽位，空槽为 null。自定义资料分别提供 customStateAvailable 和 containerAvailable，历史定义不兼容时对应字段为 false 并省略 section，原始 NBT 保留，兼容定义恢复后重新载入可恢复。原生 Container 的 itemsAvailable=false 表示历史库存尚未解析，Items 不展开，开箱与自动化暂停。dimensionId 必须显式传入。",
+    description: "读取指定维度的方块实体数据副本。自定义实体的 type 为其命名空间 ID，data.customState 为 typed NBT compound。配置原生容器时，data.container 提供容量和按索引排列的槽位，空槽为 null。自定义资料分别提供 customStateAvailable 和 containerAvailable，历史定义不兼容时对应字段为 false 并省略 section，原始 NBT 保留，兼容定义恢复后重新载入可恢复。原生 Container 的 itemsAvailable=false 表示历史库存尚未解析，Items 不展开，开箱与自动化暂停。展示框的 itemAvailable=false 表示独立 Item 尚未解析，原始 Item、旋转与掉率 Tag 保留并拒绝替换或旋转。dimensionId 必须显式传入。",
     returns: "Promise<BlockEntitySnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",

@@ -22,7 +22,7 @@ Android 上可用 `Java.library(库ID).type(类名)` 访问已声明的 `kind: "
 
 Player OOP 句柄由 `mcpe.runtime.currentPlayer()` 或 `mcpe.world(worldId).player(playerId?)` 创建，保存冻结的 worldId/playerId 值。句柄的读取 API 包括 `getInventory()`、`getHotbar()`、`getHurtStatus()`、`getGameType()`、`getChunkRadius()`、`getEnchantmentSeed()`、`isBouncing()`、`canUseCarriedItemWhileMoving()`、`getArmor()`、`getExperience()`、`getVitals()`、`getEffects()`、`getSleepStatus()`、`getProfile()`、`getRespawnPoint()`、`getItemUseStatus()` 和 `getAbilities()`。这些读取方法复用 `Game.player` 的游戏线程快照路由，返回值都是跨线程复制的数据对象。空 playerId 句柄表示本地玩家，服务端句柄可指定玩家，世界连接变化或模组卸载后仍由宿主重新校验并返回对应生命周期错误。具有稳定 ID 的句柄还可用 `linkHotbarSlot()` 调整服务端热栏到物理背包槽的链接。
 
-玩家实体快照的 `inventoryAvailable` 和原生容器方块实体快照的 `data.itemsAvailable` 标记当前历史物品是否已完整解析。缺失物品定义、重复或越界槽位等资料会保留原始 NBT，相关容器的读写、开箱、拾取和自动化暂缓，专用 API 返回 `CONTAINER_ITEMS_UNRESOLVED`。恢复兼容定义后重新载入可恢复原值。当前已接入玩家 Inventory、基础 Container/FillingContainer、箱子、熔炉、发射器/投掷器、漏斗、酿造台和炼药锅；Mob 护甲、掉落物及展示框等独立物品字段按各自页面标记当前状态。主动销毁容器所属方块、实体或世界仍会移除其存储。
+玩家实体快照的 `inventoryAvailable` 和原生容器方块实体快照的 `data.itemsAvailable` 标记当前历史物品是否已完整解析。缺失物品定义、重复或越界槽位等资料会保留原始 NBT，相关容器的读写、开箱、拾取和自动化暂缓，专用 API 返回 `CONTAINER_ITEMS_UNRESOLVED`。恢复兼容定义后重新载入可恢复原值。当前已接入玩家 Inventory、基础 Container/FillingContainer、箱子、熔炉、发射器/投掷器、漏斗、酿造台和炼药锅；掉落物及展示框的独立 Item 也保留原始 NBT，itemAvailable=false 时暂停相应行为，恢复兼容定义后重新载入可恢复；Mob 护甲和 Horse 专有字段仍按独立入口处理。主动销毁容器所属方块、实体或世界仍会移除其存储。
 
 ## 事件与异步安全
 
