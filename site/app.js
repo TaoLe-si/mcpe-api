@@ -908,7 +908,7 @@ const apiEntries = [
     category: "oop",
     side: "both",
     signature: "entity.setVelocity(dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>",
-    description: "设置每个原生 tick 的世界位移向量，每分量为绝对值不超过 10 的有限数。entity.velocity.set.before/after 会复核实例、维度和旧速度，权威端通过 SetEntityMotionPacket 同步。",
+    description: "设置每个原生 tick 的世界位移向量，每分量为绝对值不超过 10 的有限数。支持当前 Level 持有的玩家。entity.velocity.set.before/after 会复核原实体和区块实例、维度和旧速度，玩家过维度时拒绝旧请求，权威端通过 SetEntityMotionPacket 同步。",
     returns: "Promise<EntityVelocityMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · side both",
@@ -5371,7 +5371,7 @@ const apiEntries = [
     signature:
       "Game.entity.setVelocity(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>",
     description:
-      "在游戏线程设置实体每 tick 世界位移向量。velocity 的 x/y/z 必须是有限数且每个分量绝对值不超过 10。entity.velocity.set.before/after gate 携带请求和旧速度快照，恢复执行时复核 generation、世界、实体、维度和旧速度。服务端通过 SetEntityMotionPacket 向当前相关客户端同步，客户端只修改本地副本。",
+      "在游戏线程设置实体每 tick 世界位移向量，支持由当前 Level 持有的玩家。velocity 的 x/y/z 必须是有限数且每个分量绝对值不超过 10。entity.velocity.set.before/after 携带请求和旧速度快照，恢复时复核 generation、世界、原实体及区块实例、维度、旧速度和玩家过维度状态。服务端通过 SetEntityMotionPacket 向当前相关客户端同步，客户端结果描述本地副本。",
     returns: "Promise<EntityVelocityMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both · world.write",
@@ -6769,7 +6769,7 @@ const apiEntries = [
     signature:
       "Runtime.capabilities(): Promise<Readonly<Record<string, CapabilityState>>>",
     description:
-      "返回当前模组声明能力的有效状态。只有当前执行端、世界连接和宿主适配器都支持的能力才为 granted。",
+      "返回当前模组声明能力的有效状态。当前执行端、世界连接、宿主适配器和必要入口能力均满足时为 granted。fs.read/fs.write/network.connect/process.spawn 当前通过 Java 桥使用，缺少 java.call 时为 denied。",
     returns: "Promise<Readonly<Record<string, CapabilityState>>>",
     thread: "Runtime queue -> Node",
     async: "异步",
@@ -6788,7 +6788,7 @@ const apiEntries = [
     thread: "Runtime queue -> Node",
     async: "异步",
     errors:
-      "能力名无效返回 INVALID_CAPABILITY_NAME。缺少声明、适配器不支持、side 不匹配或缺少必需世界连接时返回 false。",
+      "能力名无效返回 INVALID_CAPABILITY_NAME。缺少声明、适配器不支持、side 不匹配、缺少必需连接，或 Java 文件/网络/进程能力缺少 java.call 时返回 false。",
     example:
       'const connection = await Runtime.connection();\nif (connection.worldId && await Runtime.hasCapability("world.write")) {\n  const result = await Game.world.setTime(connection.worldId, 6000);\n  console.log(result.authoritative);\n}',
   },
@@ -6799,7 +6799,7 @@ const apiEntries = [
     signature:
       "Runtime.checkCapability(name: string): Promise<CapabilityCheck>",
     description:
-      "同时检查清单声明、当前执行端、世界连接和宿主支持状态。hasCapability 只返回最终布尔结果，详细诊断使用此函数。",
+      "同时检查清单声明、当前执行端、世界连接和宿主支持状态。Java 文件/网络/进程能力缺少 java.call 时，declared 和 supported 仍反映单项声明及平台支持，state 为 denied。java.reflection 的 describe 与 Native 调用保留独立支持。",
     returns: "Promise<CapabilityCheck>",
     thread: "Runtime queue -> Node",
     async: "异步",

@@ -122,7 +122,7 @@ events.after("entity.interact.after", event => {
 
 `Java.reflect.describe` 需要 `java.reflection`，以非初始化方式解析类并返回公开字段和方法元数据。通过 Class 查找成员、Method.invoke、Constructor.newInstance、Class.newInstance、Field 或 MethodHandles 调用也需要该能力，之后继续按实际目标检查高风险能力。可追溯的 direct lookup/unreflect 与 bindTo/asType/asFixedArity 句柄可调用，无法核验的组合返回 `JAVA_METHOD_HANDLE_TARGET_UNVERIFIED`，参数收集/展开变换返回 `JAVA_METHOD_HANDLE_TRANSFORM_UNSUPPORTED`。桥接层拒绝 ModJavaBridge 及能力检查器的管理成员，动态 defineClass/defineHiddenClass 或 ClassLoader 构造返回 `JAVA_DYNAMIC_DEFINITION_REQUIRES_DECLARED_DEX`。可信 Dex 扩展从清单加载，已安装 Dex/Native 仍在宿主进程执行。Node context 提供模组作用域。
 
-`Runtime.checkCapability()` 与 `Runtime.capabilities()` 按声明、运行端和 trusted loader 状态报告能力。Node 内置模块白名单包含基础工具模块，声明高风险能力不会增加 fs、net、http 或 child_process 模块入口。Java 对象句柄按创建它的模组隔离，失效时返回 `JAVA_HANDLE_INVALID`，跨模组传回使用返回 `JAVA_HANDLE_NOT_OWNED`。UI Runnable 显式携带本次能力副本，工作线程的后续请求创建独立上下文。
+`Runtime.checkCapability()` 与 `Runtime.capabilities()` 按声明、运行端和 trusted loader 状态报告能力。文件、网络和进程能力当前通过 Java 桥使用，缺少 `java.call` 时返回 `denied`，单项 `declared` 与平台 `supported` 仍保留。`java.reflection` 的描述查询及 Native 调用具有独立入口。Node 内置模块白名单包含基础工具模块，声明高风险能力不会增加 fs、net、http 或 child_process 模块入口。Java 对象句柄按创建它的模组隔离，失效时返回 `JAVA_HANDLE_INVALID`，跨模组传回使用返回 `JAVA_HANDLE_NOT_OWNED`。UI Runnable 显式携带本次能力副本，工作线程的后续请求创建独立上下文。
 
 `Android.permissions.request()` 检查每项系统权限是否已在 `mod.json` 声明，再在 Android 主线程读取 APK 清单和授权状态。已授权项返回 `granted`，APK 未声明的项返回 `not-declared`。尚未授予的运行时权限交由 Android 系统处理。Activity 销毁、世界上下文变化或引擎关闭会拒绝仍在等待的请求。
 

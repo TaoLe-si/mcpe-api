@@ -43,7 +43,7 @@ declare module "@mcpe/bridge" {
     readonly connected: boolean;
     /** 当前宿主和连接状态是否支持该能力。 */
     readonly supported: boolean;
-    /** 最终是否可以调用。 */
+    /** 最终是否可以调用。Java 桥的 fs.read/fs.write/network.connect/process.spawn 在缺少 java.call 时为 denied，declared 与 supported 保留各自含义。 */
     readonly state: CapabilityState;
   }
   /** 依赖库的稳定标识。私有库不可通过此标识跨模组访问。 */
@@ -1558,6 +1558,8 @@ declare module "@mcpe/bridge" {
     readonly worldId: WorldId;
     readonly sourceModId?: ModId;
     readonly entityId: EntityId;
+    /** 原生实体实例代数，提交时还会复核原区块及旧速度。 */
+    readonly entityInstanceId?: string;
     readonly dimensionId: DimensionId;
     readonly operation: "velocity.set";
     readonly velocity: Vec3;
@@ -6021,15 +6023,18 @@ declare module "@mcpe/bridge" {
     readonly changed: boolean;
     readonly writeInvoked: boolean;
     readonly reason?: string;
-    readonly tick: number;
-    readonly revision: number;
-    readonly gated: boolean;
+    /** 世界关闭或宿主停止时的拒绝通知可以省略游戏线程计数。 */
+    readonly tick?: number;
+    readonly revision?: number;
+    readonly gated?: boolean;
   }
 
   export interface EntityRotationMutationResult extends EntityRotationAfterPayload {
     readonly previous: EntityRotationState;
     readonly current: EntityRotationState;
     readonly accepted: true;
+    readonly tick: number;
+    readonly revision: number;
     readonly gated: true;
   }
 
@@ -7146,10 +7151,10 @@ declare module "@mcpe/bridge" {
     /** 设置实体每游戏 tick 的世界位移向量并在服务端发送 SetEntityMotionPacket。 */
     /** @side both。需要 world.write；客户端只修改本地副本。 */
     /** @param worldId 世界标识。 */
-    /** @param entityId 实体十进制 EntityUniqueID。 */
+    /** @param entityId 实体十进制 EntityUniqueID，支持由当前 Level 持有的玩家。 */
     /** @param dimensionId 实体当前维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param velocity 有限 x/y/z 向量，每个分量绝对值不超过 10。 */
-    /** @param options entity.velocity.set.before 可取消，gate 恢复时复核旧速度。 */
+    /** @param options entity.velocity.set.before 可取消，gate 恢复时复核旧速度、原实体与区块实例以及玩家维度状态。 */
     /** @throws INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、VELOCITY_OUT_OF_RANGE、ENTITY_STATE_CHANGED、EVENT_GATE_TIMEOUT、EVENT_GATE_CANCELED、EVENT_GATE_STALE。 */
     setVelocity(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>;
     /** 读取活动 ItemEntity 的完整物品、年龄、寿命、拾取延迟、来源及健康值副本。 */
@@ -10366,12 +10371,12 @@ declare module "@mcpe/bridge" {
     resolveLibrary(
       libraryId: LibraryId
     ): Promise<ResolvedDependency>;
-    /** 读取清单声明能力的授权状态。 */
+    /** 读取清单声明能力的授权状态。当前文件/网络/进程能力用于 Java 桥，还需要 java.call。 */
     capabilities(): Promise<Readonly<Record<string, CapabilityState>>>;
     /** 查询一项能力是否已声明并获准使用。 */
     /** @param name 能力或 Android 权限名称。 */
     hasCapability(name: string): Promise<boolean>;
-    /** 返回能力声明、当前 side 和连接状态的详细检查结果。 */
+    /** 返回能力声明、当前 side 和连接状态的详细检查结果。fs.read/fs.write/network.connect/process.spawn 缺少 java.call 时为 denied，java.reflection 的 describe 和 Native 调用保留独立支持。 */
     /** @param name 能力或 Android 权限名称。 */
     checkCapability(name: string): Promise<CapabilityCheck>;
   }
@@ -10999,7 +11004,7 @@ declare module "@mcpe/bridge" {
     /** @side both。需要 world.write；设置每 tick 世界位移值，服务端向相关客户端发送 SetEntityMotionPacket。 */
     /** @param dimensionId 实体当前维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param velocity 有限的 x/y/z 世界位移向量，每分量绝对值不超过 10。 */
-    /** @param options before gate 会复核执行前速度，可取消。 */
+    /** @param options before gate 可取消，复核旧速度、原实体和区块实例以及玩家维度状态，支持当前 Level 持有的玩家句柄。 */
     setVelocity(dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>;
     /** 读取此句柄对应的服务端掉落物真实物品、年龄、寿命和拾取状态。 */
     /** @side server。需要 world.read，目标必须为已加载活动 ItemEntity。 */
