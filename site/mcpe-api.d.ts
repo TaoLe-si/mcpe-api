@@ -752,7 +752,10 @@ declare module "@mcpe/bridge" {
     /** 增加玩家等级的可取消门禁。 */
     "player.experience.addLevels.before": PlayerWriteBeforePayload & { readonly value: number };
     /** 设置玩家生命值的可取消门禁。 */
-    "player.health.set.before": PlayerWriteBeforePayload & { readonly value: number };
+    "player.health.set.before": PlayerWriteBeforePayload & {
+      readonly value: number;
+      readonly previous: { readonly health: number; readonly maxHealth: number; readonly healthValue: number };
+    };
     /** 设置玩家游戏模式的可取消 gate。游戏类型数值沿用 0.15.10 枚举。 */
     "player.gameType.set.before": PlayerWriteBeforePayload & {
       readonly gameType: PlayerGameType;
@@ -2263,6 +2266,11 @@ declare module "@mcpe/bridge" {
       readonly progress: number;
       readonly xpNeededForNextLevel: number;
     };
+  }
+
+  /** 玩家绝对生命值写入后的实际值，保留双侧执行和原生生命效果。 */
+  export interface PlayerHealthSetResult extends PlayerMutationResult {
+    readonly current: { readonly health: number; readonly maxHealth: number };
   }
 
   /** 设置经验拾取延迟后的当前值。计时仍会按玩家 tick 自然递减。 */
@@ -7832,7 +7840,7 @@ declare module "@mcpe/bridge" {
     /** @param health 目标生命值整数，范围 0 到该玩家的最大生命值。 */
     /** @param playerId 玩家名或 EntityUniqueID 十进制字符串。省略、空字符串或 null 使用本地玩家。 */
     /** @param options 调用选项。普通宿主写请求入队后不支持取消或超时中断。 */
-    setHealth(worldId: WorldId, health: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerMutationResult>;
+    setHealth(worldId: WorldId, health: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerHealthSetResult>;
     /** 调用原版 Player::heal 治疗玩家。原生无敌、冷却或已满血规则可能使 health 不变。 */
     /** @side server。仅服务端写入，目标需存活并保持同一连接。 */
     /** @permission 需要 world.write。 */
@@ -11490,7 +11498,7 @@ declare module "@mcpe/bridge" {
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
     /** @param health 目标生命值，范围 0 到该玩家的最大生命值。 */
     /** @param options 普通宿主写请求入队后不支持取消或超时中断。 */
-    setHealth(health: number, options?: RequestOptions): Promise<PlayerMutationResult>;
+    setHealth(health: number, options?: RequestOptions): Promise<PlayerHealthSetResult>;
     /** 调用原版 heal 治疗该玩家；原生无敌、冷却或满血规则可能令 health 不变。 */
     /** @side server。需要 world.write。 */
     /** @param amount 治疗量整数，范围 1..1000000。 */

@@ -1400,7 +1400,7 @@ const apiEntries = [
     category: "oop",
     side: "server",
     signature: "player.setExperience(level: number, progress: number, options?: RequestOptions): Promise<PlayerExperienceMutationResult>",
-    description: "精确设置玩家原生等级和经验进度并通知属性监听器。level 是 0..24791 整数，progress 是 [0,1) 的有限浮点数。所有已加载模组可观察并取消 player.experience.set.before，20 个游戏 tick 超时拒绝。应用时复核旧等级、进度和 Player 实例代次，相同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+    description: "精确设置玩家原生等级和经验进度并通知属性监听器。level 为 0..24791 整数，progress 为 [0,1) 有限数。player.experience.set.before 可取消，20 游戏 tick 超时拒绝。提交前比较等级和进度的完整属性、默认值、modifier、delegate 与附加代数，并复核原玩家、连接、维度与区块实例，原生 setter 成功后返回实际 current。",
     returns: "Promise<PlayerExperienceMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only",
@@ -1447,13 +1447,13 @@ const apiEntries = [
     id: "mcpe.Player.setHealth",
     category: "oop",
     side: "both",
-    signature: "player.setHealth(health: number, options?: RequestOptions): Promise<PlayerMutationResult>",
-    description: "在游戏 tick 设置玩家整数生命值。health 的有效范围为 0 到目标玩家的 maxHealth。",
-    returns: "Promise<PlayerMutationResult>",
+    signature: "player.setHealth(health: number, options?: RequestOptions): Promise<PlayerHealthSetResult>",
+    description: "在游戏线程设置玩家整数生命值，范围为 0 到目标 maxHealth。before 提供旧整数和实际浮点生命值，提交前复核完整生命属性、默认值、modifier、delegate、附加代数及原玩家、维度与区块。实际提交保留原生 buff 的回血/受伤效果，结果的 current 报告实际 health 与 maxHealth。",
+    returns: "Promise<PlayerHealthSetResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
     errors: "需要 world.write。玩家不存在返回 PLAYER_NOT_FOUND，参数格式错误返回 INVALID_PLAYER_WRITE_REQUEST，生命值超出范围返回 PLAYER_HEALTH_OUT_OF_RANGE，命令无法提交返回 GAME_COMMAND_REJECTED。player.health.set.before 可取消写入，gate 等待 20 个游戏 tick 后默认拒绝并返回 EVENT_GATE_TIMEOUT。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
-    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  console.log(await player.setHealth(10));\n}",
+    example: "const player = await mcpe.runtime.currentPlayer();\nif (!player) throw new Error(\"PLAYER_NOT_FOUND\");\nconst vitals = await player.getVitals();\nconst result = await player.setHealth(vitals.maxHealth);\nconsole.log(result.current.health, result.current.maxHealth);",
   },
   {
     id: "mcpe.Player.heal",
@@ -4428,7 +4428,7 @@ const apiEntries = [
     signature:
       "Game.player.setExperience(worldId: WorldId, level: number, progress: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerExperienceMutationResult>",
     description:
-      "精确设置玩家原生等级和经验进度并通知属性监听器。level 是 0..24791 整数，progress 是 [0,1) 的有限浮点数。所有已加载模组可观察并取消 player.experience.set.before，20 个游戏 tick 超时拒绝。应用时复核旧等级、进度和 Player 实例代次，相同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+      "精确设置玩家原生等级和经验进度并通知属性监听器。level 为 0..24791 整数，progress 为 [0,1) 有限数。before 可取消，提交前复核两个完整属性、默认值、modifier、delegate 和附加代数，以及原玩家、连接、维度和区块实例。20 游戏 tick 超时拒绝，成功结果报告实际等级与进度。",
     returns: "Promise<PlayerExperienceMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only",
@@ -4458,16 +4458,16 @@ const apiEntries = [
     category: "game",
     side: "both",
     signature:
-      "Game.player.setHealth(worldId: WorldId, health: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerMutationResult>",
+      "Game.player.setHealth(worldId: WorldId, health: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerHealthSetResult>",
     description:
-      "在游戏 tick 设置玩家整数生命值。health 的有效范围为 0 到目标玩家的 maxHealth。",
-    returns: "Promise<PlayerMutationResult>",
+      "在游戏线程设置玩家整数生命值，范围为 0 到目标 maxHealth。player.health.set.before 提供 previous.health、maxHealth 和实际 healthValue。提交前复核完整生命属性、默认值、modifier、delegate、附加代数及原玩家、维度和可写区块实例，客户端保持本地副本写入。实际提交保留原生 buff/delegate 的回血或受伤效果，成功 current 报告真实 health 与 maxHealth。",
+    returns: "Promise<PlayerHealthSetResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
     errors:
       "需要 world.write。玩家不存在返回 PLAYER_NOT_FOUND，参数格式错误返回 INVALID_PLAYER_WRITE_REQUEST，生命值超出范围返回 PLAYER_HEALTH_OUT_OF_RANGE，命令无法提交返回 GAME_COMMAND_REJECTED。player.health.set.before 可取消写入，gate 等待 20 个游戏 tick 后默认拒绝并返回 EVENT_GATE_TIMEOUT。",
     example:
-      'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst vitals = await Game.player.getVitals(connection.worldId);\nconst result = await Game.player.setHealth(connection.worldId, vitals.maxHealth);\nconsole.log(result.playerId, result.authoritative);',
+      'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst vitals = await Game.player.getVitals(connection.worldId);\nconst result = await Game.player.setHealth(connection.worldId, vitals.maxHealth);\nconsole.log(result.current.health, result.current.maxHealth, result.authoritative);',
   },
   {
     id: "Game.player.heal",
