@@ -1561,10 +1561,13 @@ declare module "@mcpe/bridge" {
     readonly revision?: number;
   }
 
-  /** ItemEntity 服务端拾取延迟及实体状态快照。 */
-  export interface EntityPickupDelayState extends EntitySnapshot {
+  /** ItemEntity 拾取延迟门禁的紧凑状态副本。维度保留原有原生整数表示，外层 dimensionId 是 API 资源 ID。 */
+  export interface EntityPickupDelayState {
+    readonly dimensionId: number;
+    readonly entityType: number;
     readonly pickupDelayTicks: number;
     readonly item: ItemSnapshot | null;
+    /** 此次门禁采样或实际提交时的游戏 tick，倒计时校验使用实体自身的实际递减累计。 */
     readonly tick: number;
   }
 
@@ -1573,6 +1576,8 @@ declare module "@mcpe/bridge" {
     readonly worldId: WorldId;
     readonly sourceModId?: ModId;
     readonly entityId: EntityId;
+    /** 门禁采样时的原生实例代数，同唯一 ID 重建也会使旧请求失效。 */
+    readonly entityInstanceId?: string;
     readonly dimensionId: DimensionId;
     readonly operation: "pickupDelay.set";
     readonly pickupDelayTicks: number;
@@ -6971,8 +6976,8 @@ declare module "@mcpe/bridge" {
     /** @param entityId ItemEntity 十进制 EntityUniqueID。 */
     /** @param dimensionId 实体当前维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param ticks 非负整数，范围 0..2147483647。 */
-    /** @param options before gate 可取消；执行前按经过的游戏 tick 校验自然递减后的旧值。 */
-    /** @throws INVALID_OPERATION_ARGUMENTS、PERMISSION_NOT_DECLARED、SERVER_ONLY_API、INVALID_ENTITY_ID、GAME_COMMAND_REJECTED、GAME_COMMAND_STALE、WORLD_NOT_FOUND、ENTITY_NOT_FOUND、ITEM_ENTITY_REQUIRED、DIMENSION_NOT_FOUND、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、EVENT_GATE_INVALID_REQUEST、EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT、EVENT_GATE_STALE、ENTITY_STATE_CHANGED。 */
+    /** @param options before gate 可取消；执行前按 ItemEntity 的实际递减累计校验旧值，中途改值、重载、完整物品 NBT 或原区块实例变化会拒绝。 */
+    /** @throws INVALID_OPERATION_ARGUMENTS、PERMISSION_NOT_DECLARED、SERVER_ONLY_API、INVALID_ENTITY_ID、GAME_COMMAND_REJECTED、GAME_COMMAND_STALE、WORLD_NOT_FOUND、ENTITY_NOT_FOUND、ITEM_ENTITY_REQUIRED、DIMENSION_NOT_FOUND、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、CHUNK_NOT_LOADED、ITEM_SNAPSHOT_UNAVAILABLE、EVENT_GATE_INVALID_REQUEST、EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT、EVENT_GATE_STALE、ENTITY_STATE_CHANGED。 */
     setItemPickupDelay(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, ticks: number, options?: RequestOptions): Promise<EntityPickupDelayMutationResult>;
     /** 按过滤器读取实体快照。当前宿主已接入，需要 world.read。客户端只能查询当前连接世界。 */
     /** @side both。客户端只查询当前连接世界的本地副本。 */
@@ -7886,6 +7891,10 @@ declare module "@mcpe/bridge" {
     readonly type: string;
     /** JSON 兼容的数据副本。自定义状态使用 typed NBT，并可附带原生容器槽位。 */
     readonly data: Readonly<Record<string, JsonValue>> & {
+      /** 自定义方块实体提供。false 表示历史 CustomState 与当前定义不兼容，原始 NBT 仍完整保存在存档中，此时省略 customState 并拒绝覆盖。 */
+      readonly customStateAvailable?: boolean;
+      /** 自定义方块实体提供。true 表示已声明且完整恢复的容器可用；false 时省略 container，历史未解析物品仍保存在原始 NBT 中。 */
+      readonly containerAvailable?: boolean;
       readonly customState?: BlockEntityCustomState;
       readonly container?: BlockEntityContainerSnapshot;
     };
@@ -7901,9 +7910,9 @@ declare module "@mcpe/bridge" {
     readonly isMovable?: boolean;
     /** 方块实体原始整数数据字段。必须为有符号 32 位整数。 */
     readonly data?: number;
-    /** @side server。完整替换自定义状态，字段及 NBT 类型必须与已登记的定义一致。 */
+    /** @side server。完整替换自定义状态，字段及 NBT 类型必须与已登记的定义一致。历史状态未解析时返回 BLOCK_ENTITY_CUSTOM_STATE_UNRESOLVED。 */
     readonly customState?: BlockEntityCustomState;
-    /** @side server。只替换列出的槽位，整批通过验证后才写入。 */
+    /** @side server。只替换列出的槽位，整批通过验证后才写入。历史库存未解析时返回 BLOCK_ENTITY_CONTAINER_UNRESOLVED，原始 Items 不被覆盖。 */
     readonly containerSlots?: readonly BlockEntityContainerSlotUpdate[];
   }
 
@@ -9642,7 +9651,7 @@ declare module "@mcpe/bridge" {
 
   /** 公开 Java 和 Android Java API 的异步桥接。普通 bridge 请求的 signal/timeoutMs 当前不取消已提交操作。 */
   export interface JavaApi {
-    /** @side both。Android 构建已接入 ModJavaBridge，服务端实例只能解析公开宿主类，Android UI 类仍要求 client。 */
+    /** @side both。限 Android 且宿主 Java loader 可用。按调用方清单和当前世界上下文校验执行侧，类解析本身不按 Android 类名划分执行侧。Android.getActivity 与 Android.ui.call 另需客户端表面。 */
     /** 解析宿主公开类。需要 java.call。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。 */
     /** @permission 需要 java.call。 */
     /** @param className Java 完整类名。 */
@@ -10775,10 +10784,10 @@ declare module "@mcpe/bridge" {
     /** @param velocity 有限的 x/y/z 世界位移向量，每分量绝对值不超过 10。 */
     /** @param options before gate 会复核执行前速度，可取消。 */
     setVelocity(dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>;
-    /** @side server。需要 world.write；调整 ItemEntity 的服务器拾取延迟，该值随服务器 tick 递减，不持久化也不单独同步。 */
+    /** @side server。需要 world.write；调整 ItemEntity 的服务器拾取延迟，该值随实体实际 tick 递减，不持久化也不单独同步。 */
     /** @param dimensionId 实体当前维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param ticks 非负整数，范围 0..2147483647。 */
-    /** @param options before gate 期间会扣除已流逝 tick 并复核当前延迟。 */
+    /** @param options before gate 可取消，提交时复核实体实际递减、计时变更代数、完整物品 NBT 与原可写区块实例。 */
     setItemPickupDelay(dimensionId: DimensionId, ticks: number, options?: RequestOptions): Promise<EntityPickupDelayMutationResult>;
     /** 设置实体名称标签文本。对应 entity.nameTag.set.before/after，提交时复核旧名称、关联容器名称及原实体和区块实例。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
