@@ -116,7 +116,7 @@ events.after("entity.interact.after", event => {
 
 ## 服务端与客户端
 
-新清单优先使用 `execution.side` 声明 `server`、`client` 或 `both`，旧版 `executionSide` 仅作兼容字段，冲突时拒绝清单。脚本通过异步 `Runtime.side()`、`Runtime.isServer()`、`Runtime.isClient()` 和 `Runtime.connection()` 查询当前实例与世界连接。服务端专属指令和注册 API 在客户端返回 `SERVER_ONLY_API`，Android、UI 和 Render API 在服务端返回 `CLIENT_ONLY_API`。`Runtime.connection().kind` 当前由 Level 的 client-side 标志推导，常规远程多人世界报告为 `remote`，但 loopback 本地托管世界也可能误标为 `remote`。准确区分需要宿主提供连接来源字段。客户端读取和本地队列操作只描述客户端可见副本，不能当作远程服务端权威提交。`Runtime.checkCapability()` 会同时报告声明、side、连接和宿主适配器状态。状态按固定优先级计算，未声明能力为 `not-declared`，已声明但当前路由或平台不支持的能力为 `not-supported`，已声明且支持但 side 不匹配或缺少必需世界连接时为 `denied`，只有已声明、受支持、side 允许且连接条件满足时为 `granted`。`Runtime.capabilities()` 只枚举清单中声明的能力，因此不会列出 `not-declared` 项。详细结果保留 `sideAllowed`、`connected` 和 `supported` 字段供定位拒绝原因。
+新清单优先使用 `execution.side` 声明 `server`、`client` 或 `both`，旧版 `executionSide` 仅作兼容字段，冲突时拒绝清单。脚本通过异步 `Runtime.side()`、`Runtime.isServer()`、`Runtime.isClient()` 和 `Runtime.connection()` 查询当前实例与世界连接。服务端专属指令和注册 API 在客户端返回 `SERVER_ONLY_API`，Android、UI 和 Render API 在服务端返回 `CLIENT_ONLY_API`。`Runtime.connection().kind` 在本地单人及集成回环服务器中为 `local`，普通远程多人连接为 `remote`。本地集成服共用同一个 Node 与依赖图，`both` 模组默认权威服务端，客户端专属方法自动路由本机前端。客户端读取和本地队列操作只描述客户端可见副本，不能当作远程服务端权威提交。`Runtime.checkCapability()` 会同时报告声明、side、连接和宿主适配器状态。状态按固定优先级计算，未声明能力为 `not-declared`，已声明但当前路由或平台不支持的能力为 `not-supported`，已声明且支持但 side 不匹配或缺少必需世界连接时为 `denied`，只有已声明、受支持、side 允许且连接条件满足时为 `granted`。`Runtime.capabilities()` 只枚举清单中声明的能力，因此不会列出 `not-declared` 项。详细结果保留 `sideAllowed`、`connected` 和 `supported` 字段供定位拒绝原因。
 
 `execution.side` 是模组允许的运行范围，不是启动阶段的代码隔离开关。当前 `startScripts()` 会先按依赖顺序加载脚本、Dex 和 Native 模块，等活动世界建立后再由 bridge 按 manifest side 和方法 side 检查调用。顶层脚本在世界建立前应只执行初始化和声明逻辑，不能把清单 side 当作已经完成的服务端/客户端进程分离。
 
@@ -506,6 +506,11 @@ await world.enqueue([{
 console.log(block, snapshot.dimensionId);
 ```
 
+- 维度注册支持 `registerCustom("dimension", { id, name?, data: { generator, portalTarget? } })`。`portalTarget` 是原版下界门的自动跨维目标，可指定内建或本次已注册的自定义维度，注册顺序不限。自定义来源省略它时停用自动跨维，内建主世界与下界保留原版目标。路由可随升级更改或删除，模组缺席时清空历史路由，原槽位、生成器和存档数据保留，重新安装按当前定义恢复。同生成器不缩放，主世界类与下界类之间复用原版 1/8、8 倍坐标规则。`WorldDimensionInfo.portalTarget` 可读取生效目标。目录 NBT 版本 1 的可选字段兼容旧存档，联机维度包版本 2 核对包含路由的完整定义并拒绝旧版本。
+- `Game.entity.changeDimension(worldId, entityId, fromDimensionId, toDimensionId, position, options?)` 与 OOP `Entity.changeDimension(fromDimensionId, toDimensionId, position, options?)` 已接入服务端实体跨维度搬移，需要 `world.write`。独立实体可省略选项，存在骑乘、乘客或拴绳时必须明确指定 `relations: "preserve" | "detach"`。preserve 对双向关系连通图整体预检并按相对位置平移，detach 原生解除主体关系、掉落对应 lead 后只搬主体，来源中的空拴绳结保留。目标支持已创建且注册定义匹配的自定义维度，所有来源、目标和附着支持区块须已加载且可写。
+- `entity.dimension.change.before/after` 使用异步可取消门禁，20 游戏 tick 超时拒绝。等待期间实体自然移动、关系、区块实例或注册资料变化可能返回 `ENTITY_TRANSFER_STATE_CHANGED`，整组不执行。绘画与拴绳结要求整数格平移且通过目标原生 `survives`，该版本的 ItemFrame 属于方块实体。Player 主体走 `World.changeDimension`，preserve 组含 Player 时明确拒绝，全局实体尚未接入该区块所有权路径。成功回执带真实成员 `EntitySnapshot[]`、来源/目标、关系策略与 `navigationReset`，保留实体 ID、实例、装备与效果，Mob 清除旧区域中的寻路、AI 目标和待消费控制请求，后续原生 AI 可重新设置。
+- `Game.entity.startRiding/stopRiding` 与 OOP `Entity.startRiding/stopRiding` 已接入非玩家 Mob 的服务端原生挂载和下车。要求 `world.write`、显式同维度身份、完整双向骑乘图无环且相关区块有效。before 等待期间保存实体与区块实例及完整关系，恢复后重验并再次执行原生 `canAddRider` 判断；容量由原生 species/vehicle override 决定。支持替换旧坐骑，目标可为原生允许的玩家。同一坐骑或无骑乘停止成功返回 `changed=false`，实际结果和事件 after 提供真实坐骑、乘员、位置与完整关系图。
+- `Game.entity.spawn`、OOP `World.spawnEntity` 和含 `spawnEntity` 的 `Game.world.enqueue` 批次共用 `entity.spawn.before/after`。可选 `dimensionId` 支持已创建的自定义维度，省略时在门禁前固定当前本地玩家 region 的维度。整批预检请求、注册定义和目标可写区块，恢复后复核完整注册记录、区块实例与世界/宿主代数，再逐条原生创建和添加。after 的 `results` 逐项报告 `spawned`、`failed` 或 `notSubmitted`，`spawnedCount` 保留真实成功数量。原生工厂或添加失败时，已成功的实体保留，Promise 按失败码拒绝。成功结果保留 entityId（单条）、accepted、worldId、tick 和 revision，并补充 executedOn、authoritative 与 gated。
 - `Game.world` 和 `Game.player` 提供已接入的世界快照、`getTime`、`getDifficulty`、`getSpawnPosition`、天气读取、世界级天气写入、`getDimensionInfo`、`getSeed`、`setTime`、方块读取、光照/气候/生物群系/方块几何/方块属性读取、玩家位置读取和游戏 tick 命令入口。OOP `mcpe.world(worldId)` 同步提供 `getLighting`、`getClimate`、`getBiome`、`getBlockGeometry` 和 `blockProperties`，所有这些读取方法都要求显式 dimensionId 和坐标。`Game.world.setWeather(worldId, weather)` 及 `mcpe.world(worldId).setWeather(weather)` 接受 `rain?: { level, durationSeconds? }` 与 `lightning?: { level, durationSeconds? }`，至少提供其中一项；`level` 范围为 0 到 1，时长范围为 0 到 107374182 秒。省略时长时雨量使用 300..899 秒、闪电使用 30..44 秒的原版随机时长。天气保存在世界级 LevelData，Start/Stop 事件广播到整个 Level，API 不接收 dimensionId。`world.weather.set.before` 可取消，最多等待 20 个游戏 tick，超时默认拒绝；after 成功时的 `current` 返回雨量与闪电强度、计时 tick 快照。`Game.world.enqueue` 支持 `setBlock`、`spawnEntity`、`sendMessage` 和单条 `removeEntity` / `teleportEntity` 命令；实体删除或移动命令必须给出实体所在维度，且必须单独提交。天气、维度元数据和世界种子读取需要 `world.read`，在游戏线程返回值副本，`getSeed` 来源为 `Level::getSeed()`，未知或尚未创建的维度返回 `DIMENSION_NOT_FOUND`。快照中的 `observedOn` 表示实际读取该 Level 的一端，`authoritative` 仅在服务端 Level 为 true。`setTime` 返回执行端与权威标志，服务端会广播 `SetTimePacket`。需要写入的接口使用 `world.write` 能力。
 - `Game.world.spawnParticle`、`spawnBlockParticle` 与 `spawnItemParticle` 在指定 `dimensionId` 和 `Vec3` 位置创建原版数字粒子或 namespaced 方块/物品资源粒子。数字类型保留引擎编号 1..36，但不能传 10、16、33，这些编号分别属于 ItemBreak、Terrain 和不支持的 TrackingEmitter。原版数字粒子只有 Bubble、FallingDust、MobSpell、MobSpellAmbient、Spell 和 WitchSpell 接受 `options.data`。资源粒子通过 `options.aux` 指定方块 0..255 或物品 0..32767 辅助值。所在区块必须已加载且 y 位于维度有效高度，客户端创建粒子时本地玩家还必须处于目标维度。服务端会向位置相关且支持 namespaced particle resources 的客户端广播。三种粒子方法都需要 `world.write`，并广播 `world.particle.spawn.before/after` gate。`Game.world.spawnExperienceOrb` 是 server-only 世界写入，`amount` 为 1..2477 的单球经验值，目标维度区块需已加载且 y 位于有效高度；成功回执包含生成实体的十进制 `entityId`、位置和经验值。所有模组可通过 `world.experienceOrb.spawn.before/after` gate 拦截，20 个游戏 tick 超时默认拒绝。`Game.world.spawnItem` 在服务端生成物品掉落实体，区块必须已加载且可写，物品数量为 1..254 并不超过物品堆叠上限。`options.pickupDelayTicks` 默认 10，`options.velocity` 可指定各分量范围 -10..10 的有限初速度，省略时保留 ItemEntity 原版随机速度。`options.lifetimeTicks` 可指定 1..32767 tick 的新实体寿命，省略为 6000，寿命只作用于当前运行时且不写入存档，世界重载后恢复默认值。before gate 等待期间复核区块实例和物品 canonical namespaced ID，变化时以 `CHUNK_IDENTITY_CHANGED` 或 `ITEM_IDENTITY_CHANGED` 拒绝；成功回执包含实体 ID、物品、拾取延迟、实际初速度和 lifetimeTicks。
 - `Game.entity` 提供实体快照、查询、生成、删除、移动、名称标签文本/可见标志写入和点燃实体。三项字段写入均要求传入实体当前所在的 `dimensionId`，名称文本 UTF-8 最多 32766 字节，`setOnFire` 接受 1 到 1638 的整数秒数。写入结果的 `current` 属性包含名称标签、可见状态与燃烧状态值副本。`entity.nameTag.set.before`、`entity.nameTagVisible.set.before` 与 `entity.onFire.set.before` 可取消对应写入，20 个游戏 tick 超时默认拒绝；after 报告成功、拒绝及当前状态。普通 `RequestOptions.signal/timeoutMs` 不取消已入队操作。
@@ -864,11 +869,36 @@ if (target) {
 }
 ```
 
+`Game.entity.getEffects(worldId, entityId, dimensionId)`、`addEffect(..., effectId, durationTicks, amplifier, showParticles)` 和 `removeEffect(..., effectId)` 已为非玩家 Mob 与玩家接入服务端效果 API，需要 `world.read` 或 `world.write`。Entity OOP 同名方法省去 worldId/entityId，显式传 dimensionId。Player OOP 的既有参数保持为 `getEffects(options?)`、`addEffect(effectId, durationTicks, amplifier, showParticles, options?)` 与 `removeEffect(effectId, options?)`。
+
+读取复用 `PlayerEffectSnapshot` 字段，包含原版和动态命名空间资源 ID。添加与移除走 `Mob::addEffect/removeEffect`，继续执行原生可应用性判断、等级与持续时间合并、属性和粒子回调、NBT 保存以及对应实体的同步流程。时长沿用现有玩家契约 1..1728000 tick，强度为 0..255。原版可使用整数 1..23，动态效果使用已注册资源 ID。原生物种不接受该效果时返回 `ENTITY_EFFECT_NOT_APPLICABLE`。
+
+写入触发 `entity.effect.add.before/after` 或 `entity.effect.remove.before/after`，所有模组可取消，20 游戏 tick 超时默认拒绝。恢复时复核实体实例、维度、该效果的外部变更代次，以及 duration 相对该 Mob 实际效果 tick 的自然变化。自然递减与到期允许继续，刷新、改变强度或移除后重加使旧请求返回 `EVENT_GATE_STATE_CHANGED`。成功结果中的 `previous` 为门禁开始时的快照，`current.effect` 为原生调用后的快照。合并已有效果时 `added:false`，移除时已不存在或自然到期时 `removed:false`。
+
+```js
+const { Game, Runtime, mcpe, events } = require("@mcpe/api");
+const connection = await Runtime.connection();
+if (!await Runtime.isServer() || !connection.worldId) throw new Error("SERVER_WORLD_REQUIRED");
+events.before("entity.effect.add.before", event => {
+  if (event.data.amplifier > 3) event.cancel("限制效果强度");
+});
+const [mob] = await Game.entity.query(connection.worldId, { type: "minecraft:pig", limit: 1 });
+if (mob) {
+  const before = await Game.entity.getEffects(connection.worldId, mob.id, mob.dimensionId);
+  console.log(before.effects);
+  const entity = mcpe.world(connection.worldId).entity(mob.id);
+  const added = await entity.addEffect(mob.dimensionId, "minecraft:speed", 200, 0, true);
+  console.log(added.added, added.current.effect);
+  const removed = await Game.entity.removeEffect(connection.worldId, mob.id, mob.dimensionId, "minecraft:speed");
+  console.log(removed.removed);
+}
+```
+
 ### 玩家热栏与停止使用物品
 
 `Game.player.getHotbar(worldId, playerId?, options?)` 与 OOP `Player.getHotbar(options?)` 需要 `world.read`，允许 both，客户端只可读取本地玩家。它在游戏线程返回完整 9 项热栏映射：每项 `slot` 是 0..8 热栏索引，`inventorySlot` 是实际链接的物理背包索引。原生 -1 未链接会转换为 `null`；已链接但物理槽为空时保留索引，`item` 为 `null`。物理槽上界以当前 Inventory 容量为准，不能把热栏索引或 0..44 的其他 API 槽范围套用于链接。`selectedItem` 来自 `Player::getSelectedItem()`，在 `selectionSuppressed` 为 true 时返回 null；`slots` 中的原始链接内容不受抑制。结果带 `observedOn/authoritative`，无写入事件，普通 signal/timeoutMs 不取消已入队读取。玩家/背包不存在或热栏索引、链接、数量矛盾分别返回 `PLAYER_NOT_FOUND`、`PLAYER_INVENTORY_UNAVAILABLE`、`HOST_STATE_INCONSISTENT`，客户端指定其他玩家返回 `PLAYER_TARGET_NOT_LOCAL`。
 
-`Game.player.stopUsingItem(worldId, playerId, { dimensionId, signal?, timeoutMs? })` 与 OOP `Player.stopUsingItem(dimensionId, options?)` 是 server-only、需要 `world.write` 的原生使用会话取消。playerId 必须显式非空，OOP 空 ID 句柄返回 `PLAYER_ID_REQUIRED`；dimensionId 仅支持 overworld/nether。`signal` 和 `timeoutMs` 为兼容而接收，值不会取消或中断已入队操作，其他未知字段拒绝。宿主只调用 `Player::stopUsingItem()`，清使用物品、计时和使用 flag，不调用 releaseUsingItem/completeUsingItem，因此本请求不会发射弓箭或完成物品消耗；原版地图 aux 回写到相同 carried item 的行为仍保留，变化时发送背包同步。已 idle 也可成功并返回 `stopped:false`。
+`Game.player.stopUsingItem(worldId, playerId, { dimensionId, signal?, timeoutMs? })` 与 OOP `Player.stopUsingItem(dimensionId, options?)` 是 server-only、需要 `world.write` 的原生使用会话取消。playerId 必须显式非空，OOP 空 ID 句柄返回 `PLAYER_ID_REQUIRED`；dimensionId 支持 overworld、nether 和当前世界已创建的命名空间维度。`signal` 和 `timeoutMs` 为兼容而接收，值不会取消或中断已入队操作，其他未知字段拒绝。宿主只调用 `Player::stopUsingItem()`，清使用物品、计时和使用 flag，不调用 releaseUsingItem/completeUsingItem，因此本请求不会发射弓箭或完成物品消耗；原版地图 aux 回写到相同 carried item 的行为仍保留，变化时发送背包同步。已 idle 也可成功并返回 `stopped:false`。
 
 停止使用通过 `player.itemUse.stop.before/after` 向所有模组广播可取消 gate，任一取消或 20 个游戏 tick 超时即拒绝。恢复时复核宿主与世界代数、玩家唯一 ID/连接、维度、原生使用 session generation、使用物品、carried item 和热栏状态；自然倒计时允许继续，停止后重启相同物品、自然结束或更换槽位会返回 `EVENT_GATE_STATE_CHANGED`。成功结果返回 `previous/current` 的完整会话状态与 `stopped`，其中该会话状态里的 selectedInventorySlot 保留原生 -1 哨兵，与 getHotbar 的 null 约定不同。
 
@@ -953,6 +983,53 @@ if (mob) {
   console.log(result.healed, result.previous.healthValue, result.current.healthValue);
   console.log(await mcpe.world(connection.worldId).entity(mob.id).healMob(mob.dimensionId, 6));
 }
+```
+
+### Mob 原生伤害
+
+`Game.entity.hurt(worldId, entityId, dimensionId, amount, cause?, options?)` 与 `Entity.hurt(dimensionId, amount, cause?, options?)` 在服务端对非玩家 Mob 调用原生虚函数 `hurt`，需要 `world.write`。amount 沿用玩家接口的 1..1000000 整数范围，cause 复用 `PlayerDamageCause`，省略默认 0 Generic，13 未定义。目标需要存活并位于显式指定的已创建维度。`Player.hurt(amount, cause?, options?)` 使用玩家接口参数。
+
+`options.sourceEntityId` 表示伤害归因实体，例如箭的发射者，`options.damagingEntityId` 表示直接致伤实体，例如箭。提供直接致伤实体时须同时提供归因实体，两者都须在目标的同一维度且仍可用。仅提供归因实体时，原生直接致伤实体与归因实体相同。省略两者时使用原生无实体伤害来源。接口复用原生无敌帧、护甲/附魔/效果、物种特殊行为、受伤与死亡回调。
+
+所有已加载模组可通过 `entity.health.hurt.before/after` 观察与取消。before 完成后，游戏线程重新定位目标和伤害源，复核实例、维度、生命与吸收属性、装备 NBT、效果外部变更代次和原生伤害状态。效果时长与冷却依据各 Mob 的实际 tick 允许自然倒计时和到期，生命/吸收属性或火焰免疫等派生状态因到期发生变化时按旧状态变化拒绝。同状态效果刷新、移除后重加，以及期间发生的伤害或治疗也使旧请求失效。任一模组取消或 20 游戏 tick 超时默认拒绝，游戏线程以异步门禁继续运行。
+
+成功回执的 `hurt` 是具体生物原生虚函数的布尔返回值，`actualDamage` 是 `max(0, 调用前 healthValue - 调用后 healthValue)`，`healthChange` 是调用后减调用前的生命值。狼的原生返回值可以为 false 且已扣血，末影人闪避时可以为 true 且生命值不变。`previous/current` 保留整数生命、实际浮点生命及范围。原生回调令最终生命属性无效时，`current/actualDamage/healthChange` 返回 null。
+
+```js
+const { Game, Runtime } = require("@mcpe/api");
+const connection = await Runtime.connection();
+if (!await Runtime.isServer() || !connection.worldId) throw new Error("SERVER_WORLD_REQUIRED");
+const [mob] = await Game.entity.query(connection.worldId, { type: "minecraft:zombie", limit: 1 });
+if (mob) {
+  const players = await Game.entity.query(connection.worldId, { type: "minecraft:player", limit: 256 });
+  const source = players.find(player => player.dimensionId === mob.dimensionId);
+  const options = source ? { sourceEntityId: source.id } : {};
+  const result = await Game.entity.hurt(connection.worldId, mob.id, mob.dimensionId, 4, source ? 2 : 0, options);
+  console.log(result.hurt, result.actualDamage, result.current?.healthValue);
+}
+```
+
+```js
+const { Runtime, mcpe } = require("@mcpe/api");
+if (!await Runtime.isServer()) throw new Error("SERVER_ONLY_API");
+const world = await mcpe.runtime.currentWorld();
+if (!world) throw new Error("WORLD_NOT_CONNECTED");
+const [mob] = await world.queryEntities({ type: "minecraft:zombie", limit: 1 });
+if (mob) {
+  const result = await world.entity(mob.id).hurt(mob.dimensionId, 2);
+  console.log(result.actualDamage, result.previous.healthValue, result.current?.healthValue);
+}
+```
+
+```js
+const { mcpe } = require("@mcpe/api");
+mcpe.events.before("entity.health.hurt.before", event => {
+  if (event.data.amount > 50) event.cancel("damage-limit");
+});
+mcpe.events.after("entity.health.hurt.after", event => {
+  if (event.data.accepted) console.log(event.data.hurt, event.data.actualDamage);
+  else console.log(event.data.reason);
+});
 ```
 
 ### 原生护甲物品与受伤状态
@@ -1309,6 +1386,8 @@ https://taole-si.github.io/mcpe-api/
 依赖图以 `modId` 为唯一节点，硬依赖缺失或版本冲突阻止消费者，可选依赖缺失只警告，软加载顺序环会移除优先级最低的软边。库解析会记录提供者选择和加载顺序，`Runtime.resolveLibrary()` 返回该选择的元数据。宿主将已选中的 Native 库暂存并加载，再启动 JavaScript 入口。必需 Native 库加载失败时跳过对应消费者启动。JS 库导入器已按消费者 VM context 隔离模块缓存，并按依赖图解析私有库与声明的共享库。Dex 共享库通过 Java.library(id).type(name) 解析到选定加载器。共享 Native/Dex 声明必须匹配精确版本、ABI 与 soname，不兼容时阻止冲突提供者或消费者。完整解析细节见引擎仓库中的 [`docs/MOD_DEPENDENCIES.md`](https://github.com/TaoLe-si/mcpe/blob/main/docs/MOD_DEPENDENCIES.md)。
 
 ## 原生寻路、计划刻与电路
+
+`Game.entity.getControls/setLookTarget/setMoveTarget/requestJump` 及 Entity 同名方法开放原生朝向、直接移动和跳跃控制器。非玩家 Mob 使用显式维度，在游戏线程读取值副本，写入经异步可取消回调。朝向目标接收每次控制 tick 的水平与俯仰最大角度，直接移动接收速度倍率，跳跃请求由 JumpControl 消费。返回 queued=true 确认请求进入原生控制器，后续动作由原生 AI、地形和物理条件决定。
 
 本地集成服务端和客户端共用一个 ModHost、Node isolate、依赖图与模组上下文。`execution.side="both"` 的模组默认使用服务端权威世界，UI、渲染及本机 LocalPlayer 表面方法自动路由到客户端。显式 client 模组的世界方法使用客户端视图。`Runtime.side()` 报告模组默认执行端，`Runtime.hasClientSurface()` 判断本机界面是否可用。回环连接报告 local 和 server authority，世界生命周期与回调超时时钟由服务端统一推进。
 

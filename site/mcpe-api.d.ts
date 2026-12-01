@@ -408,6 +408,10 @@ declare module "@mcpe/bridge" {
     /** 实体同维度传送的可取消 gate。不会执行跨维度切换。 */
     "entity.teleport.before": EntityTeleportBeforePayload;
     "entity.teleport.after": EntityTeleportAfterPayload;
+    /** 服务端整组跨维度搬移前的可取消事件，20 个游戏 tick 超时拒绝。 */
+    "entity.dimension.change.before": EntityDimensionTransferBeforePayload;
+    /** 搬移完成、取消或复核拒绝后的结果，保留进入 before 时的成员与关系快照。 */
+    "entity.dimension.change.after": EntityDimensionTransferAfterPayload;
     /** 修改实体每 tick 世界位移速度的可取消 gate 与结果事件。 */
     "entity.velocity.set.before": EntityVelocitySetBeforePayload;
     "entity.velocity.set.after": EntityVelocitySetAfterPayload;
@@ -420,9 +424,22 @@ declare module "@mcpe/bridge" {
     /** 服务端修改原生寻路选项前的可取消事件与实际结果。 */
     "entity.navigation.configure.before": EntityNavigationConfigureBeforePayload;
     "entity.navigation.configure.after": EntityNavigationAfterPayload<EntityNavigationConfigureBeforePayload>;
+    /** 服务端原生朝向控制请求的可取消 before 与真实排入控制器后的 after。 */
+    "entity.control.look.before": EntityLookControlBeforePayload;
+    "entity.control.look.after": EntityControlAfterPayload<EntityLookControlBeforePayload>;
+    /** 直接移动请求的可取消 before 与实际排入控制器后的 after。 */
+    "entity.control.move.before": EntityMoveControlBeforePayload;
+    "entity.control.move.after": EntityControlAfterPayload<EntityMoveControlBeforePayload>;
+    /** 跳跃请求的可取消 before 与实际排入控制器后的 after。 */
+    "entity.control.jump.before": EntityControlBeforePayload;
+    "entity.control.jump.after": EntityControlAfterPayload<EntityControlBeforePayload>;
     /** 非玩家 Mob 的原生治疗服务端 gate，任一模组可取消。 */
     "entity.health.heal.before": EntityHealBeforePayload;
     "entity.health.heal.after": EntityHealAfterPayload;
+    /** 非玩家 Mob 实际受伤前的可取消服务端 gate。 */
+    "entity.health.hurt.before": EntityHurtBeforePayload;
+    /** 原生伤害完成、取消、超时或复核拒绝后的结果。 */
+    "entity.health.hurt.after": EntityHurtAfterPayload;
     /** 设置 Mob AI 目标的服务端 gate 和结果事件。 */
     "entity.target.set.before": EntityTargetSetBeforePayload;
     "entity.target.set.after": EntityTargetSetAfterPayload;
@@ -1017,6 +1034,14 @@ declare module "@mcpe/bridge" {
     "entity.attribute.modifier.remove.before": EntityAttributeModifierBeforePayload;
     /** 属性修饰器删除结果，UUID 不存在时成功返回 removed:false。 */
     "entity.attribute.modifier.remove.after": EntityAttributeModifierAfterPayload;
+    /** 权威 Mob/Player 效果添加门禁，沿用原生效果合并规则。 */
+    "entity.effect.add.before": EntityEffectBeforePayload;
+    /** 效果添加或合并完成或拒绝后的观察事件。 */
+    "entity.effect.add.after": EntityEffectAfterPayload;
+    /** 权威 Mob/Player 效果移除门禁，允许 gate 等待期间自然到期。 */
+    "entity.effect.remove.before": EntityEffectBeforePayload;
+    /** 效果移除完成或拒绝后的观察事件。 */
+    "entity.effect.remove.after": EntityEffectAfterPayload;
     /** 权威服务端玩家从当前座驾下车的可取消门禁，仅覆盖 InteractPacket action 3；所有模组聚合，20 个游戏 tick 超时默认拒绝。 */
     "entity.dismount.before": {
       readonly worldId: WorldId;
@@ -1151,6 +1176,18 @@ declare module "@mcpe/bridge" {
     "entity.death": NativeDamageObservation;
     /** 权威游戏线程新实体加入后的观察通知。存档恢复和跨维度迁移使用各自的原生流程。 */
     "entity.spawn": NativeEntityObservation;
+    /** 模组生成 API 的可取消门禁。含生成命令的批次共同等待一次 before，20 游戏 tick 超时拒绝。 */
+    "entity.spawn.before": EntitySpawnBeforePayload;
+    /** 模组生成 API 的实际结果。results 逐项报告已生成、失败或提交前拒绝，spawnedCount 可大于零而 accepted=false。 */
+    "entity.spawn.after": EntitySpawnAfterPayload;
+    /** 非玩家 Mob 挂载的可取消门禁。允许原生 canAddRider 接受的同维度坐骑，包括玩家坐骑。 */
+    "entity.riding.start.before": EntityRidingBeforePayload & { readonly operation: "startRiding"; readonly mountEntityId: EntityId };
+    /** 挂载结算后的实际关系。changed=false 表示已在该坐骑上。 */
+    "entity.riding.start.after": EntityRidingAfterPayload & { readonly operation: "startRiding"; readonly mountEntityId: EntityId };
+    /** 非玩家 Mob 解除当前骑乘的可取消门禁。未骑乘时也经过门禁并可成功返回 changed=false。 */
+    "entity.riding.stop.before": EntityRidingBeforePayload & { readonly operation: "stopRiding"; readonly mountEntityId: null };
+    /** 下车结算后的实际关系，保留主体承载的乘员。 */
+    "entity.riding.stop.after": EntityRidingAfterPayload & { readonly operation: "stopRiding"; readonly mountEntityId: null };
     /** 本地经典界面合成或协商远程背包、活动工作台配方成功提交后的观察通知。 */
     "player.craft": NativeDimensionObservation & {
       readonly playerId: string;
@@ -1786,7 +1823,7 @@ declare module "@mcpe/bridge" {
 
   /** stopUsingItem 的原始请求选项。signal/timeoutMs 兼容接收，不取消或中断已入队操作。 */
   export interface PlayerStopUsingItemOptions extends RequestOptions {
-    /** 玩家当前维度，只支持 overworld 和 nether。 */
+    /** 玩家当前维度，支持 overworld、nether 和当前世界已创建的命名空间维度。 */
     readonly dimensionId: DimensionId;
   }
 
@@ -2063,6 +2100,60 @@ declare module "@mcpe/bridge" {
     readonly current?: EntityHealCurrentState;
     /** 实际浮点生命值差，可为 0，满血或原生 delegate 拒绝均不保证恢复生命。 */
     readonly healed?: number;
+    readonly accepted: boolean;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+    readonly reason?: string;
+    readonly tick?: number;
+    readonly revision?: number;
+  }
+
+  /** 非玩家 Mob 原生伤害选项，伤害源必须是同维度仍可用的实体。 */
+  export interface EntityHurtOptions extends RequestOptions {
+    /** 伤害归因实体的十进制 EntityUniqueID，例如箭的发射者。省略/null 使用无实体来源。 */
+    readonly sourceEntityId?: EntityId | null;
+    /** 直接致伤实体的十进制 EntityUniqueID，例如箭。设置时必须同时提供 sourceEntityId。 */
+    readonly damagingEntityId?: EntityId | null;
+  }
+
+  /** 伤害入口取得的生命属性与原生存活/移除状态副本。 */
+  export interface EntityHurtHealthState extends EntityHealthState {
+    readonly alive: boolean;
+    readonly removed: boolean;
+  }
+
+  /** 调用虚函数 Mob::hurt 前的载荷，游戏线程在 before 完成后复核原生状态。 */
+  export interface EntityHurtBeforePayload extends EntityFieldWriteBeforePayload {
+    readonly operation: "health.hurt";
+    readonly amount: number;
+    readonly cause: PlayerDamageCause;
+    readonly entityInstanceId: string;
+    /** 实际归因实体，无实体来源时为 null。 */
+    readonly sourceEntityId: EntityId | null;
+    /** 实际直接致伤实体。仅提供 sourceEntityId 时与 sourceEntityId 相同。 */
+    readonly damagingEntityId: EntityId | null;
+    readonly previous: EntityHurtHealthState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 非玩家 Mob 原生伤害的成功或拒绝事件。早期拒绝时可能没有生命快照。 */
+  export interface EntityHurtAfterPayload extends EntityFieldWriteBeforePayload {
+    readonly operation: "health.hurt";
+    readonly amount: number;
+    readonly cause: PlayerDamageCause;
+    readonly sourceEntityId: EntityId | null;
+    readonly damagingEntityId: EntityId | null;
+    readonly entityInstanceId?: string;
+    readonly previous?: EntityHurtHealthState;
+    /** 调用后的实际生命快照，原生回调令属性无效时为 null。 */
+    readonly current?: EntityHurtHealthState | null;
+    /** 虚函数 hurt 的原生布尔返回值。 */
+    readonly hurt?: boolean;
+    /** max(0, 调用前 healthValue - 调用后 healthValue)，属性无效时为 null。 */
+    readonly actualDamage?: number | null;
+    /** 调用后 healthValue - 调用前 healthValue，属性无效时为 null。 */
+    readonly healthChange?: number | null;
     readonly accepted: boolean;
     readonly executedOn: "server";
     readonly authoritative: true;
@@ -3146,6 +3237,75 @@ declare module "@mcpe/bridge" {
     readonly effects: readonly PlayerEffectSnapshot[];
   }
 
+  /** Mob 与玩家使用相同的原生效果快照字段。 */
+  export type EntityEffectSnapshot = PlayerEffectSnapshot;
+
+  /** 权威服务端 Mob/Player 有效效果列表。 */
+  export interface EntityEffectsSnapshot {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly entityInstanceId: string;
+    /** 过滤 sentinel、未注册和 duration<=0 的项。 */
+    readonly effects: readonly EntityEffectSnapshot[];
+    readonly observedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  /** 指定状态效果的执行后状态。 */
+  export interface EntityEffectCurrentState {
+    readonly effectPresent: boolean;
+    readonly effect: EntityEffectSnapshot | null;
+  }
+
+  export interface EntityEffectBeforePayload extends EntityFieldWriteBeforePayload {
+    readonly effectId: EffectIdentifier;
+    readonly resourceId: ItemIdentifier;
+    readonly entityInstanceId: string;
+    readonly previous: EntityEffectSnapshot | null;
+    readonly current: EntityEffectCurrentState;
+    /** 添加请求的持续时间，沿用玩家接口 1..1728000 tick。 */
+    readonly durationTicks?: number;
+    readonly amplifier?: number;
+    readonly showParticles?: boolean;
+    readonly added: false;
+    readonly removed: false;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface EntityEffectAfterPayload extends Omit<EntityFieldWriteAfterPayload, "current"> {
+    readonly effectId: EffectIdentifier;
+    readonly resourceId?: ItemIdentifier;
+    readonly previous?: EntityEffectSnapshot | null;
+    readonly current?: EntityEffectCurrentState;
+    readonly added: boolean;
+    readonly removed: boolean;
+  }
+
+  /** 效果操作成功后的服务端回执，原生合并可能使 added 为 false。 */
+  export interface EntityEffectMutationResult {
+    readonly accepted: true;
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly effectId: EffectIdentifier;
+    readonly resourceId: ItemIdentifier;
+    /** 执行前没有该效果、添加后存在时为 true，合并已有项时为 false。 */
+    readonly added: boolean;
+    /** 执行时实际移除效果时为 true，不存在或自然到期时为 false。 */
+    readonly removed: boolean;
+    /** gate 开始时的效果快照。 */
+    readonly previous: EntityEffectSnapshot | null;
+    readonly current: EntityEffectCurrentState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
   /** 玩家睡眠状态值快照。sleepTimer 是原始计数，睡眠结束后可能保留。 */
   export interface PlayerSleepStatusSnapshot {
     readonly worldId: WorldId;
@@ -4078,7 +4238,7 @@ declare module "@mcpe/bridge" {
 
   /** 热栏链接写入选项。signal/timeoutMs 只兼容接收，不会中断已入队写入。 */
   export interface PlayerHotbarLinkOptions extends RequestOptions {
-    /** 玩家当前维度，只支持 overworld 和 nether。 */
+    /** 玩家当前维度，支持 overworld、nether 和当前世界已创建的命名空间维度。 */
     readonly dimensionId: DimensionId;
   }
 
@@ -4117,6 +4277,8 @@ declare module "@mcpe/bridge" {
     | {
         readonly op: "spawnEntity";
         readonly entityId: string;
+      /** 目标维度。省略时在启动门禁前保存当前本地玩家 region 的维度。 */
+      readonly dimensionId?: DimensionId;
         readonly position: Vec3;
       }
     | {
@@ -5092,6 +5254,8 @@ declare module "@mcpe/bridge" {
     readonly name: string;
     /** 该维度使用的基础生成器。overworld 复用当前世界的主世界生成设置。 */
     readonly generator: "overworld" | "nether";
+    /** 原版下界门的生效目标。内建维度保留原版互通，自定义维度未配置或目标为自身时为 null。 */
+    readonly portalTarget: DimensionId | null;
     /** 是否由自定义命名空间目录登记。 */
     readonly custom: boolean;
     /** 当前是否保留至少一个已完成生成及后处理的区块。 */
@@ -5130,7 +5294,7 @@ declare module "@mcpe/bridge" {
     readonly blockEntity: BlockEntityApi;
     /** 内容注册 API。 */
     readonly registry: RegistryApi;
-    /** 游戏内 UI 调度 API。toast 需要客户端，broadcast 可由两端提交到当前连接世界。 */
+    /** 游戏内 UI 调度 API。本机 toast 需要客户端表面，broadcast 由服务端向目标玩家广播。 */
     readonly ui: GameUiApi;
     /** 纯数据计算 API，不访问游戏对象。 */
     readonly math: MathApi;
@@ -5173,7 +5337,7 @@ declare module "@mcpe/bridge" {
     readonly id: EntityId;
     /** 世界标识。 */
     readonly worldId: WorldId;
-    /** 当前支持维度返回 overworld/nether，可直接用于同维度 API；未知维度保留数值字符串供诊断。 */
+    /** 实体当前维度的资源 ID，内建维度为 overworld/nether，自定义维度为保存目录中的命名空间 ID。可直接用于显式维度 API。 */
     readonly dimensionId: DimensionId;
     /** 原生维度枚举整数，始终保留数值，不替代 API 使用的维度名称。 */
     readonly nativeDimensionId: number;
@@ -5333,15 +5497,17 @@ declare module "@mcpe/bridge" {
     readonly worldId: WorldId;
     /** 原版类型标识，或已注册的自定义实体命名空间 ID。 */
     readonly entityId: string;
+    /** 目标维度，支持已创建的自定义维度。省略时保存当前本地玩家 region 的维度，等待门禁期间保持该目标。 */
+    readonly dimensionId?: DimensionId;
     /** 生成坐标。 */
     readonly position: Vec3;
-    /** 可选旋转角。 */
+    /** 预留旋转角，当前生成入口暂不应用。 */
     readonly rotation?: Vec3;
-    /** 可选初速度。 */
+    /** 预留初速度，当前生成入口暂不应用。 */
     readonly velocity?: Vec3;
-    /** 可选初始标签。 */
+    /** 预留初始标签，当前生成入口暂不应用。 */
     readonly tags?: readonly string[];
-    /** 可选的实体组件初始数据。 */
+    /** 预留组件初始数据，当前生成入口暂不应用。 */
     readonly data?: Readonly<Record<string, JsonValue>>;
   }
 
@@ -5357,6 +5523,67 @@ declare module "@mcpe/bridge" {
     readonly worldId: WorldId;
     /** 宿主请求序列号。不是服务端确认版本。 */
     readonly revision: number;
+    /** 生成实际执行的一端。 */
+    readonly executedOn?: RuntimeSide;
+    readonly authoritative?: boolean;
+    /** 生成 API 经 entity.spawn.before 门禁后提交时为 true。 */
+    readonly gated?: true;
+  }
+
+  export interface EntitySpawnRequestSnapshot {
+    readonly operation: "spawnEntity";
+    readonly batchIndex: number;
+    /** 请求中的原版类型字符串或自定义命名空间类型 ID。 */
+    readonly entityType: string;
+    readonly dimensionId: DimensionId;
+    readonly nativeDimensionId: number;
+    readonly position: Vec3;
+    readonly baseType: string;
+    readonly nativeEntityType: number;
+    readonly chunkInstanceId: string;
+    /** 自定义实体登记记录，包含定义本身、所属模组与该记录的 revision。 */
+    readonly registration?: RegistryResult;
+  }
+
+  export interface EntitySpawnBatchMessageSnapshot {
+    readonly operation: "sendMessage";
+    readonly batchIndex: number;
+    readonly playerId: PlayerId;
+    readonly text: string;
+    readonly playerUniqueId?: string;
+    readonly playerInstanceId?: string;
+  }
+
+  export interface EntitySpawnBeforePayload {
+    readonly worldId: WorldId;
+    readonly sourceModId: ModId;
+    readonly operation: "spawnEntity";
+    readonly executedOn: RuntimeSide;
+    readonly authoritative: boolean;
+    /** 原始批次顺序。单条生成 API 也使用长度为 1 的数组。 */
+    readonly requests: readonly (EntitySpawnRequestSnapshot | EntitySpawnBatchMessageSnapshot)[];
+  }
+
+  export interface EntitySpawnResultSnapshot extends Partial<EntitySpawnRequestSnapshot> {
+    readonly operation: "spawnEntity";
+    readonly batchIndex: number;
+    readonly spawned: boolean;
+    readonly status: "spawned" | "failed" | "notSubmitted";
+    /** 仅实际 addEntity 成功后返回。 */
+    readonly entityId?: EntityId;
+    readonly entity?: EntitySnapshot;
+    readonly reason?: string;
+  }
+
+  export interface EntitySpawnAfterPayload extends Omit<EntitySpawnBeforePayload, "requests"> {
+    /** 前置校验失败时可能仅包含已经完成校验的请求。 */
+    readonly requests: readonly (EntitySpawnRequestSnapshot | EntitySpawnBatchMessageSnapshot)[];
+    readonly accepted: boolean;
+    readonly spawnedCount: number;
+    readonly results: readonly EntitySpawnResultSnapshot[];
+    readonly tick: number;
+    readonly revision: number;
+    readonly reason?: string;
   }
 
   /** 删除实体成功后的结果。目标玩家不允许删除。 */
@@ -5402,6 +5629,31 @@ declare module "@mcpe/bridge" {
     readonly previous: EntityHealthState;
     readonly healed: number;
     readonly current: EntityHealCurrentState;
+  }
+
+  /** 已执行原生伤害入口的回执，实际扣血量由原生护甲、附魔、效果与无敌帧决定。 */
+  export interface EntityHurtResult {
+    readonly accepted: true;
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly entityInstanceId: string;
+    readonly amount: number;
+    readonly cause: PlayerDamageCause;
+    readonly sourceEntityId: EntityId | null;
+    readonly damagingEntityId: EntityId | null;
+    /** 原生虚函数的布尔结果，具体生物的行为可能与生命减少量不同。 */
+    readonly hurt: boolean;
+    /** 实际浮点生命减少量，可为 0。原生回调令生命属性无效时为 null。 */
+    readonly actualDamage: number | null;
+    /** 实际浮点生命增量，扣血时为负值。原生回调令生命属性无效时为 null。 */
+    readonly healthChange: number | null;
+    readonly previous: EntityHurtHealthState;
+    readonly current: EntityHurtHealthState | null;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    readonly revision: number;
   }
 
   /** 设置 Mob AI 目标后的服务端结果。targetEntityId 为 null 表示清除目标。 */
@@ -5654,6 +5906,186 @@ declare module "@mcpe/bridge" {
   }
 
   /** 实体读取与写入 API。客户端读写仅作用于当前连接世界的本地副本，游戏命令队列不设容量上限，普通请求的 signal/timeoutMs 当前不取消已入队操作。 */
+  /** 非玩家 Mob 原生控制器的游戏线程值副本。请求由后续原生控制器 tick 消费。 */
+  /** 原生骑乘图中的实例身份。维度使用原生整数，与顶层 dimensionId 资源标识对应。 */
+  export interface EntityRideIdentity {
+    readonly entityId: EntityId;
+    readonly instanceId: string;
+    readonly dimensionId: number;
+  }
+
+  /** 同一实体的完整双向骑乘资料，passengers 与 passengerIds 保留原生顺序。 */
+  export interface EntityRideRelationSnapshot {
+    readonly entity: EntityRideIdentity;
+    readonly mount: EntityRideIdentity | null;
+    readonly passengers: readonly EntityRideIdentity[];
+    readonly passengerIds: readonly EntityId[];
+    /** 骑乘 API 门禁在相关实体当前区块上保存的实例标识。 */
+    readonly chunkInstanceId?: string;
+  }
+
+  /** 非玩家实体跨维度搬移选项。普通 signal/timeoutMs 不取消已入队的宿主操作。 */
+  export interface EntityDimensionTransferOptions extends RequestOptions {
+    /** 存在骑乘、乘客或拴绳关系时必须明确指定。preserve 搬移双向关系连通图，detach 解除主体关联并只搬主体。 */
+    readonly relations?: "preserve" | "detach";
+  }
+
+  /** 进入跨维度 before 时确定的单个搬移成员。 */
+  export interface EntityDimensionTransferMember {
+    readonly entityId: EntityId;
+    readonly instanceId: string;
+    readonly type: string;
+    readonly previousPosition: Vec3;
+    /** 以主体请求位置为基准，保留各成员原有相对位置。 */
+    readonly position: Vec3;
+  }
+
+  export interface EntityDimensionTransferBeforePayload {
+    readonly sourceModId: ModId;
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly fromDimensionId: DimensionId;
+    readonly toDimensionId: DimensionId;
+    readonly position: Vec3;
+    /** 无关系且省略选项时为 none。 */
+    readonly relations: "none" | "preserve" | "detach";
+    readonly members: readonly EntityDimensionTransferMember[];
+    /** 包含 detach 时留在来源维度的关联实体，保留完整双向骑乘顺序。 */
+    readonly riding: readonly EntityRideRelationSnapshot[];
+    readonly leashes: readonly { readonly entityId: EntityId; readonly holderEntityId: EntityId }[];
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 整组已完成搬移的服务端结果。ID、实例、装备和效果随原实体保留，存档沿目标区块正常保存。 */
+  export interface EntityDimensionTransferResult {
+    readonly accepted: true;
+    readonly gated: true;
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly fromDimensionId: DimensionId;
+    readonly toDimensionId: DimensionId;
+    readonly position: Vec3;
+    readonly relations: "none" | "preserve" | "detach";
+    readonly members: readonly EntitySnapshot[];
+    /** 搬移的 Mob 清除来源区域中的寻路、AI 目标和待消费的移动、朝向、跳跃请求，后续原生 AI 可重新设置。 */
+    readonly navigationReset: true;
+    readonly tick: number;
+    readonly revision: number;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface EntityDimensionTransferAfterPayload extends EntityDimensionTransferBeforePayload {
+    readonly accepted: boolean;
+    readonly result?: EntityDimensionTransferResult;
+    readonly reason?: string;
+  }
+
+  export interface EntityRidingCurrentState {
+    readonly rideEntityId: EntityId | null;
+    readonly riderEntityIds: readonly EntityId[];
+    readonly position: Vec3;
+    /** 包含主体、目标坐骑和离开的旧坐骑，按实体 ID 数值排序。 */
+    readonly relations?: readonly EntityRideRelationSnapshot[];
+    readonly relationsError?: string;
+  }
+
+  export interface EntityRidingBeforePayload {
+    readonly worldId: WorldId;
+    readonly sourceModId: ModId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly operation: "startRiding" | "stopRiding";
+    /** 请求挂载的目标。解除骑乘请求为 null，实际当前坐骑见 previous 或 current。 */
+    readonly mountEntityId: EntityId | null;
+    /** 主体与目标坐骑的完整连通骑乘图，包含旧坐骑和全部关联乘员。 */
+    readonly previous: readonly EntityRideRelationSnapshot[];
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface EntityRidingAfterPayload extends Omit<EntityRidingBeforePayload, "previous"> {
+    /** 前置校验失败时可能为 null。 */
+    readonly previous: readonly EntityRideRelationSnapshot[] | null;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly current?: EntityRidingCurrentState;
+    readonly tick: number;
+    readonly revision: number;
+    readonly reason?: string;
+  }
+
+  export interface EntityRidingMutationResult extends Omit<EntityRidingBeforePayload, "sourceModId"> {
+    readonly accepted: true;
+    readonly changed: boolean;
+    readonly current: EntityRidingCurrentState;
+    readonly tick: number;
+    readonly revision: number;
+    readonly gated: true;
+  }
+
+  export interface EntityControlState {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly look: {
+      /** 是否存在尚未消费的朝向请求。 */
+      readonly pending: boolean;
+      /** 控制器最后保存的世界坐标，即使 pending=false 也保留该值。 */
+      readonly target: Vec3;
+      /** 一次原生 tick 允许转动的最大水平角度。 */
+      readonly yawLimit: number;
+      /** 一次原生 tick 允许转动的最大俯仰角度。 */
+      readonly pitchLimit: number;
+    };
+    readonly move: {
+      /** 是否存在尚未消费的直接移动请求。 */
+      readonly pending: boolean;
+      /** 控制器最后保存的世界坐标。 */
+      readonly target: Vec3;
+      /** 相对于 MOVEMENT_SPEED 属性的速度倍率。 */
+      readonly speedModifier: number;
+    };
+    /** 是否存在尚未消费的 JumpControl 请求。 */
+    readonly jumpPending: boolean;
+  }
+
+  /** 只确认原生控制器收到请求。实际动作继续受原生 AI、地形和物理条件控制。 */
+  export interface EntityControlMutationResult extends EntityControlState {
+    readonly accepted: true;
+    readonly queued: true;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface EntityControlBeforePayload {
+    readonly sourceModId: string;
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly previous: EntityControlState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface EntityLookControlBeforePayload extends EntityControlBeforePayload {
+    readonly target: Vec3;
+    readonly yawLimit: number;
+    readonly pitchLimit: number;
+  }
+
+  export interface EntityMoveControlBeforePayload extends EntityControlBeforePayload {
+    readonly target: Vec3;
+    readonly speedModifier: number;
+  }
+
+  export type EntityControlAfterPayload<T extends EntityControlBeforePayload> = T & {
+    readonly accepted: boolean;
+    readonly result?: EntityControlMutationResult;
+    readonly reason?: string;
+  };
+
   /** 原生 Mob 寻路配置。每次至少提供一个字段，省略项保留当前值。 */
   export interface EntityNavigationConfiguration {
     /** 寻路是否避开水。 */
@@ -5730,6 +6162,63 @@ declare module "@mcpe/bridge" {
   };
 
   export interface GameEntityApi {
+    /** 将区块持有的非玩家实体搬到已创建的另一维度，保留实体 ID 与实例。@side server。需要 world.write。 */
+    /** preserve 原子预检并搬移骑乘、乘客、双向拴绳连通图，保留相对位置。detach 原生下车并解除主体的传入/传出拴绳，掉落对应 lead，旧空拴绳结保留。 */
+    /** 来源、目标和附着支持区块均须已加载且可写。绘画与拴绳结要求整数格平移，并通过目标位置的原生 survives 校验。ItemFrame 在此版本属于方块实体。 */
+    /** Player 主体须使用 World.changeDimension，preserve 图含 Player 时拒绝。全局实体返回 ENTITY_TRANSFER_GLOBAL_UNSUPPORTED。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 非玩家实体的十进制 EntityUniqueID。 */
+    /** @param fromDimensionId 实体当前来源维度，支持已创建的自定义资源标识。 */
+    /** @param toDimensionId 已创建且有匹配注册定义的目标维度。 */
+    /** @param position 主体的精确目标世界坐标，x/z ±30000000，y 为 0 到小于目标高度。 */
+    /** @param options 存在关系时必须选择 preserve 或 detach，独立实体可省略。 */
+    /** @throws ENTITY_TRANSFER_STATE_CHANGED 表示等待 before 时位置、关系、区块实例或注册资料发生变化，移动中的组也可能被拒绝。gate 取消/超时分别返回 EVENT_GATE_CANCELED/EVENT_GATE_TIMEOUT。 */
+    changeDimension(worldId: WorldId, entityId: EntityId, fromDimensionId: DimensionId, toDimensionId: DimensionId, position: Vec3, options?: EntityDimensionTransferOptions): Promise<EntityDimensionTransferResult>;
+    /** 让非玩家 Mob 使用原生 startRiding 挂载同维度实体，可替换旧坐骑。容量与种类按目标 canAddRider 判断，目标可为原生允许的玩家。 */
+    /** @side server。需要 world.write。所有关联实体与区块必须有效，双向骑乘关系必须一致且无循环。 */
+    /** @param worldId 当前世界标识。 */
+    /** @param entityId 非玩家 Mob 的十进制 EntityUniqueID。 */
+    /** @param dimensionId 主体与坐骑所在的内建或自定义维度。 */
+    /** @param mountEntityId 目标坐骑的十进制 EntityUniqueID。自身或后代坐骑会被拒绝。 */
+    /** @param options 兼容调用选项。entity.riding.start.before 可取消，20 游戏 tick 超时拒绝。 */
+    startRiding(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, mountEntityId: EntityId, options?: RequestOptions): Promise<EntityRidingMutationResult>;
+    /** 让非玩家 Mob 使用原生安全下车流程解除当前骑乘，主体已有乘员继续保留。未骑乘时返回 changed=false。 */
+    /** @side server。需要 world.write。恢复时复核主体实例、完整关系图、区块和世界代数。 */
+    /** @param worldId 当前世界标识。 */
+    /** @param entityId 非玩家 Mob 的十进制 EntityUniqueID。 */
+    /** @param dimensionId 主体当前维度。 */
+    /** @param options 兼容调用选项。entity.riding.stop.before 可取消，20 游戏 tick 超时拒绝。 */
+    stopRiding(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityRidingMutationResult>;
+    /** 读取非玩家 Mob 的朝向、移动和跳跃请求。@side server。需要 world.read。 */
+    /** @param worldId 当前连接世界标识。 */
+    /** @param entityId 非玩家 Mob 的十进制唯一 ID。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param options 调用选项，普通 signal/timeoutMs 不取消入队请求。 */
+    getControls(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityControlState>;
+    /** 向原生 LookControl 提交一次朝向请求。@side server。需要 world.write，经 entity.control.look.before/after。 */
+    /** @param worldId 当前连接世界标识。 */
+    /** @param entityId 非玩家 Mob 的十进制唯一 ID。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param target 目标世界坐标，x/z ±30000000，y 为 0 到小于 128。 */
+    /** @param yawLimit 非负有限 float，下一次原生控制 tick 允许转动的最大水平角度，单位度。 */
+    /** @param pitchLimit 非负有限 float，下一次原生控制 tick 允许转动的最大俯仰角度，单位度。 */
+    /** @param options 调用选项，before 可取消且最多等待 20 个游戏 tick。普通 signal/timeoutMs 不取消入队请求。 */
+    /** @throws ENTITY_CONTROL_CHANGED 表示等待期间该控制器目标/配置已被替换，另有通用实体与 gate 错误。 */
+    setLookTarget(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, target: Vec3, yawLimit: number, pitchLimit: number, options?: RequestOptions): Promise<EntityControlMutationResult>;
+    /** 向原生 MoveControl 提交一次直接移动请求，后续原生寻路器或 AI 可以覆盖该请求。@side server。需要 world.write。 */
+    /** @param worldId 当前连接世界标识。 */
+    /** @param entityId 非玩家 Mob 的十进制唯一 ID。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param target 目标世界坐标，x/z ±30000000，y 为 0 到小于 128，目标区块须已加载。 */
+    /** @param speedModifier 正的有限 float，相对于 MOVEMENT_SPEED，乘积溢出以 NAVIGATION_SPEED_OVERFLOW 拒绝。 */
+    /** @param options 调用选项，entity.control.move.before 可取消，普通 signal/timeoutMs 不取消入队请求。 */
+    setMoveTarget(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, target: Vec3, speedModifier: number, options?: RequestOptions): Promise<EntityControlMutationResult>;
+    /** 向原生 JumpControl 提交一次跳跃请求。@side server。需要 world.write，entity.control.jump.before 可取消。queued=true确认请求进入控制器，实际跳跃取决于原生条件。 */
+    /** @param worldId 当前连接世界标识。 */
+    /** @param entityId 非玩家 Mob 的十进制唯一 ID。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param options 调用选项，普通 signal/timeoutMs 不取消入队请求。 */
+    requestJump(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityControlMutationResult>;
     /** 读取非玩家 Mob 的完整原生寻路状态。@side server。需要 world.read。 */
     /** @param worldId 当前连接的世界标识。 */
     /** @param entityId 非玩家 Mob 的十进制 EntityUniqueID。 */
@@ -5802,6 +6291,17 @@ declare module "@mcpe/bridge" {
     /** @param options 仅兼容 signal/timeoutMs，不取消或中断已入队操作；其他字段拒绝。 */
     /** @throws INVALID_ENTITY_HEAL_REQUEST、INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_HEAL_AMOUNT_OUT_OF_RANGE、ENTITY_NOT_FOUND、PLAYER_TARGET_REQUIRES_PLAYER_API、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、ENTITY_HEALTH_UNAVAILABLE、ENTITY_NOT_ALIVE、ENTITY_TARGET_CHANGED、EVENT_GATE_STATE_CHANGED 及通用权限/side/gate/世界生命周期错误。 */
     heal(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, amount: number, options?: RequestOptions): Promise<EntityHealResult>;
+    /** 对非玩家 Mob 调用原生虚函数 hurt，保留物种行为、无敌帧、护甲、附魔、效果及死亡回调。实际生命变化通过 actualDamage/healthChange 返回。 */
+    /** @side server。需要 world.write。entity.health.hurt.before/after 广播全部模组，20 游戏 tick 超时拒绝。恢复时复核目标和伤害源实例/维度、生命、护甲、效果与原生伤害状态，允许实际 Mob tick 产生的效果和冷却自然倒计时。 */
+    /** @param worldId 已连接的世界标识。 */
+    /** @param entityId 非玩家 Mob 的十进制 EntityUniqueID。玩家使用 Game.player.hurt。 */
+    /** @param dimensionId 目标当前所在的已创建维度，伤害源实体须在同一维度。 */
+    /** @param amount 请求伤害点数，整数 1..1000000，沿用玩家 hurt 的范围。 */
+    /** @param cause 原版 PlayerDamageCause，省略默认 0 Generic，13 未定义。 */
+    /** @param options sourceEntityId 指归因实体，damagingEntityId 指直接致伤实体且要求提供归因实体。普通 signal/timeoutMs 不取消已入队操作。 */
+    /** @throws INVALID_ENTITY_HURT_REQUEST、ENTITY_HURT_AMOUNT_OUT_OF_RANGE、ENTITY_DAMAGE_CAUSE_OUT_OF_RANGE、PLAYER_TARGET_REQUIRES_PLAYER_API、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_NOT_ALIVE、ENTITY_NOT_AVAILABLE、ENTITY_HEALTH_UNAVAILABLE、ENTITY_DAMAGE_STATE_INVALID、ENTITY_DIMENSION_MISMATCH、ENTITY_DAMAGE_SOURCE_NOT_FOUND、ENTITY_DAMAGE_SOURCE_DIMENSION_MISMATCH、EVENT_GATE_STATE_CHANGED 及通用权限/side/gate/生命周期错误。 */
+    hurt(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, amount: number,
+      cause?: PlayerDamageCause, options?: EntityHurtOptions): Promise<EntityHurtResult>;
     /** 设置或清除 Mob 的 AI 目标。targetEntityId 为 null 时清除目标。 */
     /** @side server。需要 world.write；entity.target.set.before/after gate 会复核主体与目标指针、类型、维度及上一目标。 */
     /** @param worldId 已连接世界标识。 */
@@ -5869,9 +6369,9 @@ declare module "@mcpe/bridge" {
     /** @param filter 实体类型、标签和空间过滤器。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     query(worldId: WorldId, filter?: EntityFilter, options?: RequestOptions): Promise<readonly EntitySnapshot[]>;
-    /** 生成实体。当前宿主已接入，需要 world.write。当前 MutationResult 未返回 authoritative 字段。 */
+    /** 生成原版或已注册自定义实体，经过 entity.spawn.before/after。执行前复核目标维度、区块实例、注册资料与宿主/世界代数。 */
     /** @side both。客户端提交只表示本地队列接受，不表示远程服务端提交。 */
-    /** @param request 生成实体请求。 */
+    /** @param request 实体类型、位置与可选目标维度。目标区块必须加载且可写，y 位于维度高度内。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     spawn(request: SpawnEntityRequest, options?: RequestOptions): Promise<EntityMutationResult>;
     /** 设置实体名称标签文本，不会改变名称标签可见标志。可由 entity.nameTag.set.before 事件取消，20 个游戏 tick 超时默认拒绝。 */
@@ -5967,6 +6467,34 @@ declare module "@mcpe/bridge" {
     /** @param options 普通 signal/timeoutMs 不取消已入队请求。 */
     removeAttributeModifier(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string,
       modifierId: string, options?: RequestOptions): Promise<EntityAttributeModifierMutationResult>;
+    /** 读取 Mob/Player 的有效效果列表，复用玩家效果字段，支持动态效果资源 ID。 */
+    /** @side server。需要 world.read。 */
+    /** @param worldId 已连接的权威世界标识。 */
+    /** @param entityId 实体十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前维度，支持原版和已创建的命名空间维度。 */
+    /** @param options 普通 signal/timeoutMs 不取消已入队请求。 */
+    getEffects(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEffectsSnapshot>;
+    /** 添加或合并 Mob/Player 状态效果，复用 Mob::addEffect 原生保存、属性、粒子和同步行为。 */
+    /** @side server。需要 world.write，经过 entity.effect.add.before/after。 */
+    /** @param worldId 已连接的权威世界标识。 */
+    /** @param entityId 实体十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param effectId 原版效果整数 1..23，或已注册原版/动态效果的命名空间资源 ID。 */
+    /** @param durationTicks 沿用玩家效果接口范围 1..1728000 个游戏 tick。 */
+    /** @param amplifier 效果强度整数，0..255。 */
+    /** @param showParticles 是否显示效果粒子。 */
+    /** @param options 普通 signal/timeoutMs 不取消已入队请求。 */
+    addEffect(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, effectId: EffectIdentifier,
+      durationTicks: number, amplifier: number, showParticles: boolean, options?: RequestOptions): Promise<EntityEffectMutationResult>;
+    /** 移除指定效果，不存在或 gate 中自然到期时成功返回 removed:false。 */
+    /** @side server。需要 world.write，经过 entity.effect.remove.before/after。 */
+    /** @param worldId 已连接的权威世界标识。 */
+    /** @param entityId 实体十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param effectId 原版整数 1..23 或已注册原版/动态命名空间资源 ID。 */
+    /** @param options 普通 signal/timeoutMs 不取消已入队请求。 */
+    removeEffect(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, effectId: EffectIdentifier,
+      options?: RequestOptions): Promise<EntityEffectMutationResult>;
     /** 删除实体。需要 world.write；使用可取消 entity.remove.before/after gate。 */
     /** @side both。客户端写入只作用于当前连接世界的本地副本。 */
     /** @param worldId 世界标识。 */
@@ -6867,7 +7395,7 @@ declare module "@mcpe/bridge" {
     readonly walkAnimationSpeed?: number;
   }
 
-  /** 在注册阶段使用 registerCustom("dimension", definition) 登记自定义维度。多人连接要求两端拥有同一命名空间 ID、名称和生成器定义，目录校验完成后使用整型维度协议同步开局、切换、重生点与确认。 */
+  /** 在注册阶段使用 registerCustom("dimension", definition) 登记自定义维度。多人连接要求两端拥有同一命名空间 ID、名称、生成器和 portalTarget，目录校验完成后使用整型维度协议同步开局、切换、重生点与确认。 */
   export interface DimensionRegistryDefinition {
     /** 当前模组命名空间内的小写资源 ID，最多 128 字符。 */
     readonly id: ItemIdentifier;
@@ -6876,6 +7404,10 @@ declare module "@mcpe/bridge" {
     readonly data: {
       /** 复用当前世界的主世界生成设置，或下界生成器。每个维度拥有独立区块、实体与维度保存数据。已有存档中的生成器不可更改。 */
       readonly generator: "overworld" | "nether";
+      /** 原版下界门的自动跨维目标，可为 overworld、nether 或本次已注册的自定义维度，注册顺序不限。省略时该自定义来源停用自动跨维。 */
+      /** 可随模组升级更改或省略，保留原存档槽位与生成器。模组缺席时旧路由清空，重新安装后按当前定义恢复。内建维度保留原版目标。 */
+      /** 不同生成器之间沿原版 x/z 1/8 或 8 倍换算，同生成器不缩放，出口转向沿目标生成器的原版规则。 */
+      readonly portalTarget?: DimensionId;
     };
     readonly dependsOn?: readonly (string | RegistryDefinitionReference)[];
     readonly libraries?: readonly (string | RegistryLibraryReference)[];
@@ -9305,12 +9837,12 @@ declare module "@mcpe/bridge" {
     /** @param filter 可选实体类型、标签、空间范围和数量上限，必须是对象。 */
     /** @param options 当前不用于中断已入队的宿主请求。 */
     queryEntities(filter?: EntityFilter, options?: RequestOptions): Promise<readonly EntitySnapshot[]>;
-    /** 在该世界生成实体。请求中的 worldId 由当前 World 句柄覆盖。 */
+    /** 在该世界生成实体，复用 entity.spawn.before/after 与完整目标复核。请求中的 worldId 由当前 World 句柄覆盖。 */
     /** @side both。需要 world.write。 */
-    /** @param request 实体类型、坐标及可选初始数据，不需要填写 worldId。 */
+    /** @param request 实体类型、坐标与可选目标维度，不需要填写 worldId。 */
     /** @param options 当前不用于中断已入队的宿主请求。 */
     spawnEntity(
-      request: { readonly entityId: string; readonly position: Vec3 },
+      request: Omit<SpawnEntityRequest, "worldId">,
       options?: RequestOptions
     ): Promise<EntityMutationResult>;
     /** 创建玩家值句柄。playerId 必须是字符串，省略或传入空字符串时绑定本地玩家；读取、消息和玩家状态写入可使用本地句柄。null 和其他类型以 TypeError 拒绝。 */
@@ -9325,6 +9857,46 @@ declare module "@mcpe/bridge" {
 
   /** 实体面向对象包装，只保存冻结的世界和实体标识值，不持有游戏对象指针。每次调用由宿主在游戏线程重新校验当前世界与实体，游戏命令队列不设容量上限。普通宿主请求当前不会根据 signal/timeoutMs 中断已入队操作。 */
   export interface Entity {
+    /** 将该非玩家实体或显式选择的关系组搬移到另一维度，复用 Game.entity.changeDimension 的完整校验和事件。 */
+    /** @side server。需要 world.write，entity.dimension.change.before 可取消，20 游戏 tick 超时拒绝。 */
+    /** @param fromDimensionId 主体当前来源维度。 */
+    /** @param toDimensionId 已创建的目标维度，支持自定义资源标识。 */
+    /** @param position 主体精确目标坐标，调用时复制。附着实体须为整数格平移且目标满足原生生存规则。 */
+    /** @param options 存在骑乘、乘客或拴绳关系时必须明确 preserve/detach，独立实体可省略。 */
+    /** @throws ENTITY_TRANSFER_STATE_CHANGED 表示异步等待时位置、完整关系图、区块或注册资料变化。Player 句柄返回 PLAYER_TARGET_REQUIRES_PLAYER_API。 */
+    changeDimension(fromDimensionId: DimensionId, toDimensionId: DimensionId, position: Vec3, options?: EntityDimensionTransferOptions): Promise<EntityDimensionTransferResult>;
+    /** 让该非玩家 Mob 挂载同维度的原生允许目标，可替换旧坐骑。同一坐骑返回 changed=false。 */
+    /** @side server。需要 world.write，复用完整骑乘图与实例门禁。 */
+    /** @param dimensionId 主体与目标所在的内建或自定义维度。 */
+    /** @param mountEntityId 目标坐骑的十进制 EntityUniqueID。 */
+    /** @param options 兼容调用选项，entity.riding.start.before 可取消。 */
+    startRiding(dimensionId: DimensionId, mountEntityId: EntityId, options?: RequestOptions): Promise<EntityRidingMutationResult>;
+    /** 解除该非玩家 Mob 的当前骑乘，保留它承载的乘员。未骑乘时返回 changed=false。 */
+    /** @side server。需要 world.write。 */
+    /** @param dimensionId 主体当前所在维度。 */
+    /** @param options 兼容调用选项，entity.riding.stop.before 可取消。 */
+    stopRiding(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityRidingMutationResult>;
+    /** 读取非玩家 Mob 原生控制器。@side server。需要 world.read。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param options 调用选项。 */
+    getControls(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityControlState>;
+    /** 提交一次原生朝向请求。@side server。需要 world.write，before 可取消。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param target 目标世界坐标，高度 0 到小于 128。 */
+    /** @param yawLimit 非负有限 float，每次控制 tick 的最大水平转角，单位度。 */
+    /** @param pitchLimit 非负有限 float，每次控制 tick 的最大俯仰转角，单位度。 */
+    /** @param options 调用选项。 */
+    setLookTarget(dimensionId: DimensionId, target: Vec3, yawLimit: number, pitchLimit: number, options?: RequestOptions): Promise<EntityControlMutationResult>;
+    /** 提交一次直接移动请求。@side server。需要 world.write，before 可取消，AI 可在后续覆盖。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param target 已加载目标区块中的有限世界坐标。 */
+    /** @param speedModifier 正的有限 float 速度倍率。 */
+    /** @param options 调用选项。 */
+    setMoveTarget(dimensionId: DimensionId, target: Vec3, speedModifier: number, options?: RequestOptions): Promise<EntityControlMutationResult>;
+    /** 提交一次原生跳跃请求。@side server。需要 world.write，queued=true 只确认控制器接收。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param options 调用选项。 */
+    requestJump(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityControlMutationResult>;
     /** 读取非玩家 Mob 的原生寻路状态。@side server。需要 world.read。 */
     /** @param dimensionId 实体当前维度。 */
     /** @param options 调用选项。 */
@@ -9379,6 +9951,14 @@ declare module "@mcpe/bridge" {
     /** @param options 兼容接收 signal/timeoutMs，不取消或中断已入队操作；其他字段拒绝。 */
     /** @throws PLAYER_TARGET_REQUIRES_PLAYER_API 玩家目标；其他错误与 Game.entity.heal 相同。 */
     healMob(dimensionId: DimensionId, amount: number, options?: RequestOptions): Promise<EntityHealResult>;
+    /** 对该非玩家 Mob 调用原生 hurt，保留物种伤害规则与死亡回调，并返回真实生命变化。 */
+    /** @side server。需要 world.write，经过 entity.health.hurt.before/after。 */
+    /** @param dimensionId 目标当前所在的已创建维度。 */
+    /** @param amount 请求伤害点数，整数 1..1000000。 */
+    /** @param cause 沿用 PlayerDamageCause，默认 0 Generic。 */
+    /** @param options 可选归因实体与直接致伤实体。实体实例、生命、装备或效果在 gate 期间变化会拒绝，允许原生 tick 的自然冷却和效果倒计时。 */
+    hurt(dimensionId: DimensionId, amount: number, cause?: PlayerDamageCause,
+      options?: EntityHurtOptions): Promise<EntityHurtResult>;
     /** 设置或清除该 Mob 的 AI 目标，targetEntityId 为 null 时清除目标。 */
     /** @side server。需要 world.write；主体和目标都须是同维度可用 Mob。 */
     /** @param dimensionId 主体当前维度。 */
@@ -9489,6 +10069,24 @@ declare module "@mcpe/bridge" {
     /** @param options 所有模组可取消 before，普通 signal/timeoutMs 不取消请求。 */
     removeAttributeModifier(dimensionId: DimensionId, name: string, modifierId: string,
       options?: RequestOptions): Promise<EntityAttributeModifierMutationResult>;
+    /** 读取绑定 Mob/Player 的有效效果，需要服务端 world.read。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param options 普通 signal/timeoutMs 不取消已入队请求。 */
+    getEffects(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEffectsSnapshot>;
+    /** 添加或合并绑定实体的效果，需要服务端 world.write。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param effectId 原版整数 1..23 或已注册命名空间资源 ID。 */
+    /** @param durationTicks 沿用玩家接口 1..1728000 tick。 */
+    /** @param amplifier 整数强度 0..255。 */
+    /** @param showParticles 是否显示粒子。 */
+    /** @param options before 可取消，普通 signal/timeoutMs 不取消请求。 */
+    addEffect(dimensionId: DimensionId, effectId: EffectIdentifier, durationTicks: number, amplifier: number,
+      showParticles: boolean, options?: RequestOptions): Promise<EntityEffectMutationResult>;
+    /** 移除绑定实体的效果，不存在时 removed:false，需要服务端 world.write。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param effectId 原版整数或已注册命名空间 ID。 */
+    /** @param options before 可取消，普通 signal/timeoutMs 不取消请求。 */
+    removeEffect(dimensionId: DimensionId, effectId: EffectIdentifier, options?: RequestOptions): Promise<EntityEffectMutationResult>;
     /** @side both。需要 world.write；删除前调用 entity.remove.before，完成或拒绝后派发 entity.remove.after。 */
     /** @param dimensionId 实体当前所在维度，支持 overworld、nether 和已创建的自定义维度。删除前会复核维度与实体类型。 */
     /** @param options before gate 可取消，最多等待 20 个游戏 tick。 */
@@ -9501,7 +10099,7 @@ declare module "@mcpe/bridge" {
   }
 
   /** 玩家实体包装。只保存 worldId/playerId 值句柄，所有调用仍由宿主按当前世界和玩家查找结果校验。 */
-  export interface Player extends Entity {
+  export interface Player extends Omit<Entity, "getEffects" | "addEffect" | "removeEffect" | "hurt"> {
     /** 省略 playerId 或传入空字符串时，id 为空字符串并表示当前实例的本地玩家。null 和其他非字符串值会在构造时以 TypeError 拒绝。 */
     readonly id: PlayerId;
     /** @side both。需要 world.read。无连接世界或本地玩家不存在时返回 WORLD_NOT_CONNECTED 或 PLAYER_NOT_FOUND。 */
