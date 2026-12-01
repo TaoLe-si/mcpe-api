@@ -2894,7 +2894,7 @@ id: "mcpe.Entity.get",
     errors:
       "事件按 Node isolate 队列顺序处理。运行中的 JS 回调不会被强制终止，但事件 signal 会在卸载时 abort。",
     example:
-      'mcpe.events.before("world.setBlock.before", event => {\n  if (event.data.block.id === "example:protected") {\n    event.cancel("protected block");\n  }\n});\nmcpe.events.after("world.setBlock.after", event => {\n  console.log(event.data.accepted, event.data.reason);\n});',
+      'mcpe.events.before("world.setBlock.before", event => {\n  if (event.data.previousBlock.id === "minecraft:bedrock" || event.data.blockEntityId !== null) {\n    event.cancel("保留受保护方块或已有方块实体");\n  }\n});\nmcpe.events.after("world.setBlock.after", event => {\n  console.log(event.data.block.id, event.data.currentBlock?.id);\n  console.log(event.data.accepted, event.data.changed, event.data.writeInvoked, event.data.reason);\n});',
   },
   {
     "id": "mcpe.Runtime",
@@ -3376,14 +3376,14 @@ id: "mcpe.Entity.get",
     signature:
       "Game.world.enqueue(worldId: WorldId, commands: readonly GameCommand[], options?: RequestOptions): Promise<CommandBatchResult>",
     description:
-      "把有序命令批次排入当前 Level 的游戏 tick。支持 setBlock、spawnEntity、sendMessage，以及单条 removeEntity/teleportEntity。方块和实体移除/传送使用显式 dimensionId。spawnEntity 可显式定位内建或已创建的自定义维度，省略时在门禁前固定当前本地玩家 region 的维度。含生成的批次统一经过 entity.spawn.before/after，整批预检与重验后逐条原生生成和发送消息。after 逐项报告实际成功与失败，部分失败保留已生成实体并拒绝 Promise。含 setBlock、removeEntity 或 teleportEntity 的批次只能包含该一条命令。成功结果保留 accepted、tick 和 revision。客户端结果表示当前 Level 的执行。",
+      "把有序命令批次排入当前 Level 的游戏 tick。支持 setBlock、spawnEntity、sendMessage，以及单条 removeEntity/teleportEntity。方块和实体移除/传送使用显式 dimensionId。spawnEntity 可显式定位内建或已创建的自定义维度，省略时在门禁前固定当前本地玩家 region 的维度。含生成的批次统一经过 entity.spawn.before/after，整批预检与重验后逐条原生生成和发送消息。含 setBlock、removeEntity 或 teleportEntity 的批次只能包含该一条命令。单条 setBlock 在门禁后重验完整原目标资料、定义及区块，未解析 BE 资料拒绝覆盖，同值为成功空操作。成功结果保留数值 accepted、tick、revision，并为 setBlock 提供 previousBlock/currentBlock、changed 和 writeInvoked。currentBlock 重读原生回调后的实际目标，客户端结果表示当前 Level 的执行。",
     returns: "Promise<CommandBatchResult>",
     thread: "游戏 tick -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.write。命令格式错误返回 INVALID_GAME_COMMAND_BATCH。多命令批次包含 setBlock 时返回 SET_BLOCK_BATCH_UNSUPPORTED，包含 removeEntity 或 teleportEntity 时返回 ENTITY_BATCH_UNSUPPORTED。方块 ID 无效返回 BLOCK_NOT_FOUND，维度未创建返回 DIMENSION_NOT_FOUND，区块未加载返回 CHUNK_NOT_LOADED。生成还可能返回 CHUNK_READ_ONLY、SPAWN_ENTITY_OUT_OF_RANGE、PLAYER_SPAWN_FORBIDDEN、ENTITY_CREATE_FAILED、ENTITY_ADD_FAILED 和门禁取消/超时/状态变化错误。实体移除和传送保留其身份、维度与玩家限制错误。队列容量不设上限，世界关闭或宿主停止时按生命周期错误结算。",
+      "需要 world.write。命令格式错误返回 INVALID_GAME_COMMAND_BATCH。多命令批次包含 setBlock 时返回 SET_BLOCK_BATCH_UNSUPPORTED，包含 removeEntity 或 teleportEntity 时返回 ENTITY_BATCH_UNSUPPORTED。方块 ID 无效返回 BLOCK_NOT_FOUND，维度未创建返回 DIMENSION_NOT_FOUND，区块未加载返回 CHUNK_NOT_LOADED。setBlock 只读区块返回 CHUNK_READ_ONLY，未解析 BE 资料为 BLOCK_ENTITY_DATA_UNRESOLVED，完整保存失败为 BLOCK_ENTITY_SAVE_FAILED 或 BLOCK_ENTITY_NBT_ENCODE_FAILED，等待期间旧态变化为 EVENT_GATE_STATE_CHANGED，原生异常为 BLOCK_NATIVE_EXCEPTION 或 BLOCK_STATE_CAPTURE_FAILED。生成还可能返回 CHUNK_READ_ONLY、SPAWN_ENTITY_OUT_OF_RANGE、PLAYER_SPAWN_FORBIDDEN、ENTITY_CREATE_FAILED、ENTITY_ADD_FAILED 和门禁取消/超时/状态变化错误。实体移除和传送保留其身份、维度与玩家限制错误。队列容量不设上限，世界关闭或宿主停止时按生命周期错误结算。",
     example:
-      "const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst receipt = await Game.world.enqueue(connection.worldId, [\n  { op: \"spawnEntity\", entityId: \"minecraft:pig\", dimensionId: \"overworld\", position: { x: 8, y: 65, z: 8 } },\n  { op: \"spawnEntity\", entityId: \"minecraft:chicken\", dimensionId: \"overworld\", position: { x: 9, y: 65, z: 8 } }\n]);\nconsole.log(receipt.accepted, receipt.tick, receipt.revision);\nconst world = mcpe.world(connection.worldId);\nconst next = await world.enqueue([\n  { op: \"spawnEntity\", entityId: \"minecraft:cow\", dimensionId: \"overworld\", position: { x: 10, y: 65, z: 8 } }\n]);\nconsole.log(next.accepted, next.authoritative);",
+      'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst receipt = await Game.world.enqueue(connection.worldId, [{\n  op: "setBlock",\n  dimensionId: "overworld",\n  position: { x: 8, y: 64, z: 8 },\n  block: { id: "minecraft:stone", aux: 0 }\n}]);\nconsole.log(receipt.accepted, receipt.tick, receipt.revision);\nconsole.log(receipt.previousBlock?.id, receipt.currentBlock?.id);\nconsole.log(receipt.changed, receipt.writeInvoked, receipt.authoritative);',
   },
   {
     id: "Game.world.getCircuitState",
@@ -8756,12 +8756,12 @@ apiEntries.push(
     side: "both",
     status: "implemented",
     signature: "world.enqueue(commands: readonly GameCommand[], options?: RequestOptions): Promise<CommandBatchResult>",
-    description: "把有序命令批次排入当前 Level 的游戏 tick。支持 setBlock、spawnEntity、sendMessage，以及单条 removeEntity/teleportEntity。方块和实体移除/传送使用显式 dimensionId。spawnEntity 可显式定位内建或已创建的自定义维度，省略时在门禁前固定当前本地玩家 region 的维度。含生成的批次统一经过 entity.spawn.before/after，整批预检与重验后逐条原生生成和发送消息。after 逐项报告实际成功与失败，部分失败保留已生成实体并拒绝 Promise。含 setBlock、removeEntity 或 teleportEntity 的批次只能包含该一条命令。成功结果保留 accepted、tick 和 revision。客户端结果表示当前 Level 的执行。",
+    description: "将有序命令排到当前世界。含 setBlock、removeEntity 或 teleportEntity 时只能单条提交。单条 setBlock 复用 raw 入口的完整目标资料与定义重验、20 tick 可取消门禁和原生写入。成功回执 accepted 仍为数值，并增加 previousBlock/currentBlock、changed 和 writeInvoked。请求方块与原生邻居回调后的实际方块可以不同，同值请求返回成功空操作。其他批次保留各自行为，客户端回执只说明本地执行。",
     returns: "Promise<CommandBatchResult>",
     thread: "游戏 tick -> Node",
     async: "异步 · side both",
-    errors: "需要 world.write。命令格式错误返回 INVALID_GAME_COMMAND_BATCH。多命令批次包含 setBlock 时返回 SET_BLOCK_BATCH_UNSUPPORTED，包含 removeEntity 或 teleportEntity 时返回 ENTITY_BATCH_UNSUPPORTED。方块 ID 无效返回 BLOCK_NOT_FOUND，维度未创建返回 DIMENSION_NOT_FOUND，区块未加载返回 CHUNK_NOT_LOADED。生成还可能返回 CHUNK_READ_ONLY、SPAWN_ENTITY_OUT_OF_RANGE、PLAYER_SPAWN_FORBIDDEN、ENTITY_CREATE_FAILED、ENTITY_ADD_FAILED 和门禁取消/超时/状态变化错误。实体移除和传送保留其身份、维度与玩家限制错误。队列容量不设上限，世界关闭或宿主停止时按生命周期错误结算。",
-    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst result = await world.enqueue([\n  { op: \"spawnEntity\", entityId: \"minecraft:pig\", dimensionId: \"overworld\", position: { x: 8, y: 65, z: 8 } },\n  { op: \"spawnEntity\", entityId: \"minecraft:chicken\", dimensionId: \"overworld\", position: { x: 9, y: 65, z: 8 } }\n]);\nconsole.log(result.accepted, result.tick, result.revision);"
+    errors: "需要 world.write。命令格式错误返回 INVALID_GAME_COMMAND_BATCH。多命令批次包含 setBlock 时返回 SET_BLOCK_BATCH_UNSUPPORTED，包含 removeEntity 或 teleportEntity 时返回 ENTITY_BATCH_UNSUPPORTED。方块 ID 无效返回 BLOCK_NOT_FOUND，维度未创建返回 DIMENSION_NOT_FOUND，区块未加载返回 CHUNK_NOT_LOADED。setBlock 只读区块返回 CHUNK_READ_ONLY，未解析 BE 资料为 BLOCK_ENTITY_DATA_UNRESOLVED，完整保存失败为 BLOCK_ENTITY_SAVE_FAILED 或 BLOCK_ENTITY_NBT_ENCODE_FAILED，等待期间旧态变化为 EVENT_GATE_STATE_CHANGED，原生异常为 BLOCK_NATIVE_EXCEPTION 或 BLOCK_STATE_CAPTURE_FAILED。生成还可能返回 CHUNK_READ_ONLY、SPAWN_ENTITY_OUT_OF_RANGE、PLAYER_SPAWN_FORBIDDEN、ENTITY_CREATE_FAILED、ENTITY_ADD_FAILED 和门禁取消/超时/状态变化错误。实体移除和传送保留其身份、维度与玩家限制错误。队列容量不设上限，世界关闭或宿主停止时按生命周期错误结算。",
+    example: 'const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error("WORLD_NOT_CONNECTED");\nconst result = await world.enqueue([{\n  op: "setBlock", dimensionId: "overworld",\n  position: { x: 8, y: 64, z: 8 },\n  block: { id: "minecraft:stone", aux: 0 }\n}]);\nconsole.log(result.accepted, result.previousBlock?.id, result.currentBlock?.id);\nconsole.log(result.changed, result.writeInvoked, result.authoritative);'
   },
   {
     id: "mcpe.World.player",

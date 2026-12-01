@@ -749,6 +749,12 @@ declare module "@mcpe/bridge" {
       readonly dimensionId: DimensionId;
       readonly position: Vec3i;
       readonly oldBlock: BlockState;
+      /** oldBlock 的明确旧值别名。 */
+      readonly previousBlock: BlockState;
+      /** 目标 BE 身份摘要，完整资料只保留在宿主用于恢复前重验。 */
+      readonly blockEntityId: string | null;
+      readonly blockEntityType: string | null;
+      /** 请求写入值，原生回调可能使最终值不同。 */
       readonly block: BlockState;
       readonly flags: number;
     };
@@ -760,8 +766,21 @@ declare module "@mcpe/bridge" {
       readonly dimensionId: DimensionId;
       readonly position: Vec3i;
       readonly oldBlock: BlockState;
+      readonly previousBlock: BlockState;
+      readonly blockEntityId: string | null;
+      readonly blockEntityType: string | null;
+      /** 仍是请求值。最终状态见 currentBlock。 */
       readonly block: BlockState;
+      readonly flags: number;
       readonly accepted: boolean;
+      /** 原生回调后的目标方块。未取得可靠当前值时为 null。 */
+      readonly currentBlock: BlockState | null;
+      /** 目标方块或 BE 资料是否留下变化，写后不可可靠读取时为 null。 */
+      readonly changed: boolean | null;
+      /** 是否进入原生 setter。副作用发生后抛错时仍为 true。 */
+      readonly writeInvoked: boolean;
+      readonly executedOn?: "client" | "server";
+      readonly authoritative?: boolean;
       readonly reason?: string;
     };
     /** 结构即将放置，可取消整次请求。 */
@@ -5051,6 +5070,7 @@ declare module "@mcpe/bridge" {
         readonly dimensionId: DimensionId;
         /** 坐标边界：x/z 为 -30000000 到 30000000，y 为 0 到 127。 */
         readonly position: Vec3i;
+        /** 命名空间方块与 aux 0..255。单条提交，不能与其他命令混合。 */
         readonly block: BlockState;
       }
     | {
@@ -5102,6 +5122,14 @@ declare module "@mcpe/bridge" {
     readonly executedOn?: RuntimeSide;
     /** 本次结果是否来自服务端权威 Level。远程客户端本地接受结果为 false。 */
     readonly authoritative?: boolean;
+    /** 单条 setBlock 成功时提供的原目标方块，其他操作不保证存在。 */
+    readonly previousBlock?: BlockState;
+    /** 单条 setBlock 原生回调后的真实目标方块，可能与请求不同。 */
+    readonly currentBlock?: BlockState;
+    /** 单条 setBlock 是否留下可观察变化；成功空操作为 false。其他方法按各自结果声明。 */
+    readonly changed?: boolean;
+    /** 单条 setBlock 是否进入原生 setter，空操作为 false。其他方法按各自结果声明。 */
+    readonly writeInvoked?: boolean;
   }
 
   /** 写入一个流体格。id 使用原版或已物化自定义流体的规范资源 ID。 */
@@ -6145,7 +6173,7 @@ declare module "@mcpe/bridge" {
      */
     /** @permission 需要 world.write。每个命令仍会在游戏线程校验。 */
     /** @param worldId 目标世界标识。 */
-    /** @param commands 按顺序提交的游戏命令。 */
+    /** @param commands 按顺序提交的游戏命令。含 setBlock、removeEntity 或 teleportEntity 时须只提交该一条命令。单条 setBlock 在 before 后重验完整目标资料与定义，未知 BE 资料拒绝覆盖。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     enqueue(
       worldId: WorldId,
@@ -11716,7 +11744,7 @@ declare module "@mcpe/bridge" {
     /** @param position 整数方块坐标，x/z 为 -30000000 到 30000000，y 为 0 到 127。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     blockProperties(dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<BlockPropertiesSnapshot>;
-    /** 向该世界提交有序命令。实体删除和传送必须各自作为单条命令提交。 */
+    /** 向该世界提交有序命令。setBlock、实体删除和传送必须各自作为单条命令提交。单格写入回执增加真实前后方块、changed 和 writeInvoked，accepted 仍为数值。 */
     /** @side both。需要 world.write。客户端结果仅表示本地 Level 执行，不是远程服务端确认。 */
     /** @param commands 要执行的命令数组。含 setBlock、removeEntity 或 teleportEntity 的批次必须只有一条命令。 */
     /** @param options 当前不用于中断已入队命令。 */

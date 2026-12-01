@@ -60,7 +60,7 @@ Horse 载入以通用 `Items` 为权威，旧 `ChestItems`、`SaddleItem`、`Arm
 
 `events.before(name, listener)` 和 `events.after(name, listener)` 使用同一事件名表示两个阶段。已接入的游戏事件会广播给所有已加载 JavaScript 模组，before 由各模组共同参与，任一模组取消即拒绝动作，after 也会广播给所有模组。普通 `events.emit/dispatch` 仍按每个模组的 FIFO 队列处理；宿主 before gate 与 after 广播采用独立可重入调度，因此监听器等待同模组的 `Game.*` 写入不会造成 FIFO 自锁。每个模组收到独立的递归冻结 JSON payload。任一模组取消或失败时 gate 立即且只拒绝一次，不等待其余挂起监听器；等待中的模组卸载也会立即拒绝同一 gate 并清理 nonce，迟到结果不会重复结算。Before 监听器可以调用 `waitUntil()` 等待异步检查，并对可取消事件调用 `cancel(reason)` 或 `preventDefault(reason)`。订阅选项里的 `signal` 会解除监听器订阅，不会取消当前事件。`events.dispatch()` 的 `RequestOptions.signal` 可取消自定义事件 before 默认阶段，随后仍会派发 after 结果。`EventListenerOptions.timeoutMs` 限制监听器等待，超时会取消 before 默认阶段，但不会强行终止已经运行的 JS 回调。当前世界生命周期通知是游戏线程异步投递，before 取消不会追溯撤销已经完成的游戏动作。
 
-当前游戏写入挂点包括 `world.setBlock.before/after`、`entity.remove.before/after`、`entity.health.heal.before/after`、`entity.target.set.before/after`、`entity.persistent.set.before/after`、`entity.leashHolder.set.before/after`、`entity.owner.set.before/after`、`player.hotbar.link.before/after`、`player.itemUse.stop.before/after`、`world.particle.spawn.before/after`、`world.experienceOrb.spawn.before/after`、`world.item.spawn.before/after`、`Game.player` 写入事件，以及世界天气、默认出生点、昼夜循环、实体生成、自然生物生成和敌对生物生成设置事件。setBlock hook 只覆盖由 `Game.world.enqueue()` 提交的单条 `setBlock` 命令。实体删除 before 载荷带当前维度、实体类型和位置快照，gate 恢复时重新定位并复核相同实体；成功后 after 的 current 可能为空对象。玩家写入事件名为 `player.experience.add`、`player.experience.addLevels`、`player.health.set`、`player.health.heal`、`player.gameType.set`、`player.vitals.set`、`player.effect.add`、`player.effect.remove`、`player.abilities.set`、`player.hotbar.link`、`player.itemUse.stop` 和 `player.item.enchantments.set`，事件在操作对应名称后添加 `.before` 或 `.after`。Before 可在真实写入前取消，after 只报告提交结果。所有已加载模组均可观察和拦截这些事件，任一 before 监听器取消即拒绝；写入 gate 最多等待 20 个游戏 tick，超时默认拒绝。模组 Game API 发起的 world/setBlock/player/entity 写入事件在 payload 根部提供 `sourceModId`，网络玩家动作触发的事件没有该字段。
+当前游戏写入挂点包括 `world.setBlock.before/after`、`entity.remove.before/after`、`entity.health.heal.before/after`、`entity.target.set.before/after`、`entity.persistent.set.before/after`、`entity.leashHolder.set.before/after`、`entity.owner.set.before/after`、`player.hotbar.link.before/after`、`player.itemUse.stop.before/after`、`world.particle.spawn.before/after`、`world.experienceOrb.spawn.before/after`、`world.item.spawn.before/after`、`Game.player` 写入事件，以及世界天气、默认出生点、昼夜循环、实体生成、自然生物生成和敌对生物生成设置事件。setBlock hook 覆盖 Game.world.enqueue 与 World.enqueue 提交的单条 setBlock。门禁保留完整目标旧资料并重验区块、定义、方块实体与 NBT，无法解释的库存或自定义资料拒绝覆盖。同 ID/aux 为成功空操作。事件 oldBlock 保留并增加 previousBlock 别名，block 继续表示请求值，after 的 currentBlock 表示原生回调后的实际目标。成功回执 accepted 仍为数值 1，新增 previousBlock/currentBlock、changed 和 writeInvoked；原生异常后的 after 可报告已发生的变化，无法可靠重读时 currentBlock/changed 为 null，不承诺回滚。实体删除 before 载荷带当前维度、实体类型和位置快照，gate 恢复时重新定位并复核相同实体；成功后 after 的 current 可能为空对象。玩家写入事件名为 `player.experience.add`、`player.experience.addLevels`、`player.health.set`、`player.health.heal`、`player.gameType.set`、`player.vitals.set`、`player.effect.add`、`player.effect.remove`、`player.abilities.set`、`player.hotbar.link`、`player.itemUse.stop` 和 `player.item.enchantments.set`，事件在操作对应名称后添加 `.before` 或 `.after`。Before 可在真实写入前取消，after 只报告提交结果。所有已加载模组均可观察和拦截这些事件，任一 before 监听器取消即拒绝；写入 gate 最多等待 20 个游戏 tick，超时默认拒绝。模组 Game API 发起的 world/setBlock/player/entity 写入事件在 payload 根部提供 `sourceModId`，网络玩家动作触发的事件没有该字段。
 
 `player.chat.before/after` 是 server-only 的认证聊天 hook。Payload 只含服务端认证的 `worldId`、`playerId`、`playerName` 和有效 `message`，不提供网络包中的不可信 source 字段。空消息、无效 UTF-8 或超出协议上限的消息直接拒绝，不派发 before，但仍恰好派发一次 `player.chat.after`，其 `accepted` 为 false，`reason` 分别为 `CHAT_EMPTY`、`CHAT_INVALID_UTF8`、`CHAT_TOO_LARGE`；无效 UTF-8 时 `message` 省略。有效聊天在服务端广播前进入 before gate，监听器可通过 `cancel()` 阻止广播。Gate 聚合已加载模组，最多等待 20 个游戏 tick，超时默认拒绝并在唯一的 after 事件以 `EVENT_GATE_TIMEOUT` 报告。客户端预测和原始未认证包字段不进入脚本事件。
 
@@ -94,13 +94,14 @@ events.after("player.chat.after", event => {
 
 ```js
 events.before("world.setBlock.before", event => {
-  if (event.data.block.id === "example:protected") {
-    event.cancel("protected block");
+  if (event.data.previousBlock.id === "minecraft:bedrock" || event.data.blockEntityId !== null) {
+    event.cancel("保留受保护方块或已有方块实体");
   }
 });
 
 events.after("world.setBlock.after", event => {
-  console.log(event.data.accepted, event.data.reason);
+  console.log(event.data.block.id, event.data.currentBlock?.id);
+  console.log(event.data.accepted, event.data.changed, event.data.writeInvoked, event.data.reason);
 });
 
 events.before("player.vitals.set.before", event => {
@@ -670,13 +671,14 @@ const world = mcpe.world(connection.worldId);
 const chest = world.blockEntity(dimensionId, position);
 const snapshot = await chest.get();
 await chest.set({ isMovable: true });
-await world.enqueue([{
+const write = await world.enqueue([{
   op: "setBlock",
   dimensionId,
   position: { x: 9, y: 64, z: 8 },
   block: { id: "minecraft:stone" }
 }]);
 console.log(block, snapshot.dimensionId);
+console.log(write.accepted, write.previousBlock?.id, write.currentBlock?.id, write.changed, write.writeInvoked);
 ```
 
 - 维度注册支持 `registerCustom("dimension", { id, name?, data: { generator, portalTarget? } })`。`portalTarget` 是原版下界门的自动跨维目标，可指定内建或本次已注册的自定义维度，注册顺序不限。自定义来源省略它时停用自动跨维，内建主世界与下界保留原版目标。路由可随升级更改或删除，模组缺席时清空历史路由，原槽位、生成器和存档数据保留，重新安装按当前定义恢复。同生成器不缩放，主世界类与下界类之间复用原版 1/8、8 倍坐标规则。`WorldDimensionInfo.portalTarget` 可读取生效目标。目录 NBT 版本 1 的可选字段兼容旧存档，联机维度包版本 2 核对包含路由的完整定义并拒绝旧版本。
