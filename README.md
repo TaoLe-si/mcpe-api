@@ -22,6 +22,8 @@ Android 上可用 `Java.library(库ID).type(类名)` 访问已声明的 `kind: "
 
 Player OOP 句柄由 `mcpe.runtime.currentPlayer()` 或 `mcpe.world(worldId).player(playerId?)` 创建，保存冻结的 worldId/playerId 值。句柄的读取 API 包括 `getInventory()`、`getHotbar()`、`getHurtStatus()`、`getGameType()`、`getChunkRadius()`、`getEnchantmentSeed()`、`isBouncing()`、`canUseCarriedItemWhileMoving()`、`getArmor()`、`getExperience()`、`getVitals()`、`getEffects()`、`getSleepStatus()`、`getProfile()`、`getRespawnPoint()`、`getItemUseStatus()` 和 `getAbilities()`。这些读取方法复用 `Game.player` 的游戏线程快照路由，返回值都是跨线程复制的数据对象。空 playerId 句柄表示本地玩家，服务端句柄可指定玩家，世界连接变化或模组卸载后仍由宿主重新校验并返回对应生命周期错误。具有稳定 ID 的句柄还可用 `linkHotbarSlot()` 调整服务端热栏到物理背包槽的链接。
 
+玩家实体快照的 `inventoryAvailable` 和原生容器方块实体快照的 `data.itemsAvailable` 标记当前历史物品是否已完整解析。缺失物品定义、重复或越界槽位等资料会保留原始 NBT，相关容器的读写、开箱、拾取和自动化暂缓，专用 API 返回 `CONTAINER_ITEMS_UNRESOLVED`。恢复兼容定义后重新载入可恢复原值。当前已接入玩家 Inventory、基础 Container/FillingContainer、箱子、熔炉、发射器/投掷器、漏斗、酿造台和炼药锅；Mob 护甲、掉落物及展示框等独立物品字段按各自页面标记当前状态。主动销毁容器所属方块、实体或世界仍会移除其存储。
+
 ## 事件与异步安全
 
 `Game.player.selectHotbarSlot/setInventorySlot/setEnchantments/giveItem/setArmorSlot` 和对应 OOP 方法支持托管世界的本地玩家及远程玩家。服务端通过 `Player` 原生同步器更新目标库存、热栏或护甲界面，并向相关观察者同步完整手持或护甲数据。本地回环共用这一路由。
@@ -123,6 +125,8 @@ events.after("entity.interact.after", event => {
 `Java.reflect.describe` 需要 `java.reflection`，以非初始化方式解析类并返回公开字段和方法元数据。通过 Class 查找成员、Method.invoke、Constructor.newInstance、Class.newInstance、Field 或 MethodHandles 调用也需要该能力，之后继续按实际目标检查高风险能力。可追溯的 direct lookup/unreflect 与 bindTo/asType/asFixedArity 句柄可调用，无法核验的组合返回 `JAVA_METHOD_HANDLE_TARGET_UNVERIFIED`，参数收集/展开变换返回 `JAVA_METHOD_HANDLE_TRANSFORM_UNSUPPORTED`。桥接层拒绝 ModJavaBridge 及能力检查器的管理成员，动态 defineClass/defineHiddenClass 或 ClassLoader 构造返回 `JAVA_DYNAMIC_DEFINITION_REQUIRES_DECLARED_DEX`。可信 Dex 扩展从清单加载，已安装 Dex/Native 仍在宿主进程执行。Node context 提供模组作用域。
 
 `Runtime.checkCapability()` 与 `Runtime.capabilities()` 按声明、运行端和 trusted loader 状态报告能力。文件、网络和进程能力当前通过 Java 桥使用，缺少 `java.call` 时返回 `denied`，单项 `declared` 与平台 `supported` 仍保留。`java.reflection` 的描述查询及 Native 调用具有独立入口。Node 内置模块白名单包含基础工具模块，声明高风险能力不会增加 fs、net、http 或 child_process 模块入口。Java 对象句柄按创建它的模组隔离，失效时返回 `JAVA_HANDLE_INVALID`，跨模组传回使用返回 `JAVA_HANDLE_NOT_OWNED`。UI Runnable 显式携带本次能力副本，工作线程的后续请求创建独立上下文。
+
+`Java.release(object)` 主动回收当前模组的桥引用并返回 `{ released: boolean }`，重复释放为 `false`。普通对象仍可能被 Java 代码或其他句柄持有，文件和连接先按类型调用 `close()`。传入 `JavaCallbackRef` 或同一回调代理的返回句柄时，会同时关闭 Node 回调和 Java 待完成 Future。仅需要 `java.call`，当前模组不能回收其他模组的活动句柄。
 
 `Android.permissions.request()` 检查每项系统权限是否已在 `mod.json` 声明，再在 Android 主线程读取 APK 清单和授权状态。已授权项返回 `granted`，APK 未声明的项返回 `not-declared`。尚未授予的运行时权限交由 Android 系统处理。Activity 销毁、世界上下文变化或引擎关闭会拒绝仍在等待的请求。
 

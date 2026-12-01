@@ -90,6 +90,10 @@ const serverOnlyApis = new Set([
   "Game.world.spawnItem",
   "Game.entity.setItemPickupDelay",
   "Game.entity.getItemState",
+  "Game.entity.getRestriction",
+  "Game.entity.setRestriction",
+  "mcpe.Entity.getRestriction",
+  "mcpe.Entity.setRestriction",
   "Game.entity.setItemAgeTicks",
   "Game.entity.setItemLifetimeTicks",
   "mcpe.Entity.getItemState",
@@ -914,6 +918,30 @@ const apiEntries = [
     async: "异步 · side both",
     errors: "需要 world.write。向量非法返回 VELOCITY_OUT_OF_RANGE，等待期间原速度改变返回 ENTITY_STATE_CHANGED。客户端结果描述当前世界的本地副本。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setVelocity(subject.dimensionId, { x: 0, y: 0.3, z: 0 });\n  console.log(result.current);\n}",
+  },
+  {
+    "id": "mcpe.Entity.getRestriction",
+    "category": "oop",
+    "side": "server",
+    "signature": "entity.getRestriction(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityRestrictionState>",
+    "description": "读取 PathfinderMob 的原生活动范围。返回当前中心、原生 float 半径、restricted 和主体当前方块坐标的 withinRestriction 判断。原生按三维距离平方严格小于半径平方计算，半径 -1 表示未限制，清除后仍保留旧中心。",
+    "returns": "Promise<EntityRestrictionState>",
+    "thread": "Node -> 游戏线程 -> Node",
+    "async": "异步 · server only",
+    "errors": "需要 world.read。普通 Mob 和玩家返回 ENTITY_NOT_PATHFINDER_MOB，目标、维度和区块不可用时按对应错误拒绝。客户端返回 SERVER_ONLY_API。",
+    "example": "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const state = await world.entity(subject.id).getRestriction(subject.dimensionId);\n  console.log(state.restricted, state.center, state.radius, state.withinRestriction);\n}"
+  },
+  {
+    "id": "mcpe.Entity.setRestriction",
+    "category": "oop",
+    "side": "server",
+    "signature": "entity.setRestriction(dimensionId: DimensionId, restriction: EntityRestriction | null, options?: RequestOptions): Promise<EntityRestrictionMutationResult>",
+    "description": "调用 PathfinderMob 原生 restrictTo 或 clearRestriction。传入整数中心与非负有限半径，半径转换为原生 float 后保存，传 null 清除并保留旧中心。entity.restriction.set.before/after 复核旧中心和半径、原实体与可写区块实例，再报告实际 changed 与 current。原生 AI、拴绳和村庄逻辑后续仍可修改此运行期范围。",
+    "returns": "Promise<EntityRestrictionMutationResult>",
+    "thread": "Node -> 游戏线程 -> Node",
+    "async": "异步 · server only · before 最多 20 游戏 tick",
+    "errors": "需要 world.write。中心须位于世界坐标范围和当前维度高度内，中心区块可以未加载。半径为 0 时原生范围内没有合法位置。参数无效、旧态变化和门禁取消按对应错误拒绝。",
+    "example": "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const result = await world.entity(subject.id).setRestriction(subject.dimensionId, {\n    center: { x: 8, y: 64, z: 8 }, radius: 12\n  });\n  console.log(result.changed, result.current.radius);\n}"
   },
   {
     id: "mcpe.Entity.getItemState",
@@ -2132,7 +2160,7 @@ const apiEntries = [
     returns: "Promise<PlayerEnchantmentsSnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
-    errors: "需要 world.read。槽位越界返回 INVENTORY_SLOT_OUT_OF_RANGE，玩家不存在返回 PLAYER_NOT_FOUND，附魔表未初始化返回 ENCHANTMENTS_UNAVAILABLE，物品对象无效返回 ITEM_NOT_FOUND。客户端只读取当前连接 Level 的本地状态。",
+    errors: "需要 world.read。槽位越界返回 INVENTORY_SLOT_OUT_OF_RANGE，玩家不存在返回 PLAYER_NOT_FOUND，附魔表未初始化返回 ENCHANTMENTS_UNAVAILABLE，物品对象无效返回 ITEM_NOT_FOUND。客户端只读取当前连接 Level 的本地状态。 背包历史物品未解析时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 保存并等待兼容定义恢复。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  const inventory = await player.getInventory();\n  const item = inventory.slots.find(slot => slot.slot >= 9 && slot.slot <= 44);\n  if (item) console.log(await player.getEnchantments(item.slot));\n}",
   },
   {
@@ -4165,7 +4193,7 @@ const apiEntries = [
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.read。槽位越界返回 INVENTORY_SLOT_OUT_OF_RANGE，玩家不存在返回 PLAYER_NOT_FOUND，附魔表未初始化返回 ENCHANTMENTS_UNAVAILABLE，物品对象无效返回 ITEM_NOT_FOUND。客户端只读取当前连接 Level 的本地状态。",
+      "需要 world.read。槽位越界返回 INVENTORY_SLOT_OUT_OF_RANGE，玩家不存在返回 PLAYER_NOT_FOUND，附魔表未初始化返回 ENCHANTMENTS_UNAVAILABLE，物品对象无效返回 ITEM_NOT_FOUND。客户端只读取当前连接 Level 的本地状态。 背包历史物品未解析时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 保存并等待兼容定义恢复。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst player = await mcpe.runtime.currentPlayer();\nif (player) {\n  const snapshot = await Game.player.getEnchantments(connection.worldId, player.id, 0);\n  console.log(snapshot.itemId, snapshot.enchantments.map(enchant => [enchant.id, enchant.level, enchant.activation]));\n}',
   },
@@ -5289,6 +5317,42 @@ const apiEntries = [
       'const { Game, Runtime, mcpe } = require("@mcpe/api");\nconst connection = await Runtime.connection();\nif (!await Runtime.isServer() || !connection.worldId) throw new Error("SERVER_WORLD_REQUIRED");\nconst [target] = await Game.entity.query(connection.worldId, { limit: 1 });\nif (target) {\n  const entity = mcpe.world(connection.worldId).entity(target.id);\n  const result = await entity.removeAttributeModifier(target.dimensionId, "generic.movementSpeed", "e2e25782-3e20-48b5-b1c7-c6419fc1d62b");\n  console.log(result.removed, result.current.attribute.current);\n}',
   },
   {
+    "id": "Game.entity.getRestriction",
+    "category": "game",
+    "side": "server",
+    "signature": "Game.entity.getRestriction(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityRestrictionState>",
+    "description": "在服务端游戏线程读取 PathfinderMob 原生活动范围，需要显式实体唯一 ID 和当前维度。结果提供真实中心、原生 float 半径、是否限制以及主体当前方块坐标的范围判断。范围为三维严格球形，清除状态保留半径 -1 和旧中心。",
+    "returns": "Promise<EntityRestrictionState>",
+    "thread": "Node -> 游戏线程 -> Node",
+    "async": "异步 · server only · world.read",
+    "errors": "客户端返回 SERVER_ONLY_API，普通 Mob 或玩家返回 ENTITY_NOT_PATHFINDER_MOB。世界、实体、维度或区块不可用时按 WORLD_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 CHUNK_NOT_LOADED 等错误拒绝。",
+    "example": "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const state = await Game.entity.getRestriction(connection.worldId, subject.id, subject.dimensionId);\n  console.log(state.center, state.radius, state.withinRestriction);\n}"
+  },
+  {
+    "id": "Game.entity.setRestriction",
+    "category": "game",
+    "side": "server",
+    "signature": "Game.entity.setRestriction(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, restriction: EntityRestriction | null, options?: RequestOptions): Promise<EntityRestrictionMutationResult>",
+    "description": "设置 PathfinderMob 原生活动范围或传 null 清除。中心为整数方块坐标，半径为可表示成原生 float 的非负有限数。原生通过 dx²+dy²+dz² < radius² 判断位置，半径 0 没有合法位置。before 获准后复核原实体、维度、可写区块实例和旧中心半径，再调用原生方法。清除保留旧中心，结果和 after 报告实际 changed 与 current。既有 AI 可继续覆写此运行期范围。",
+    "returns": "Promise<EntityRestrictionMutationResult>",
+    "thread": "Node -> 游戏线程 -> Node",
+    "async": "异步 · server only · world.write",
+    "errors": "中心、半径无效分别返回 RESTRICTION_POSITION_OUT_OF_RANGE 和 RESTRICTION_RADIUS_OUT_OF_RANGE。目标须为活动 PathfinderMob，旧态变化返回 ENTITY_STATE_CHANGED。before 可取消，20 游戏 tick 超时拒绝。",
+    "example": "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const result = await Game.entity.setRestriction(connection.worldId, subject.id, subject.dimensionId, null);\n  console.log(result.changed, result.current.restricted, result.current.center);\n}"
+  },
+  {
+    "id": "events.entityRestriction",
+    "category": "events",
+    "side": "server",
+    "signature": "events.before(\"entity.restriction.set.before\", listener); events.after(\"entity.restriction.set.after\", listener)",
+    "description": "模组活动范围写入在原生 restrictTo 或 clearRestriction 前等待所有 before listener。previous 提供旧范围值副本，restriction 为目标配置或 null，恢复时核对原实体、区块和旧范围。after 只观察实际 accepted、changed、成功 current 或失败 reason。",
+    "returns": "Subscription",
+    "thread": "游戏线程 -> Node -> 游戏线程 -> Node",
+    "async": "异步 · 20 游戏 tick 超时拒绝",
+    "errors": "订阅的 signal 负责解除订阅，取消本次写入通过 event.cancel(reason)。after 的取消不改变已完成的原生结果。",
+    "example": "events.before(\"entity.restriction.set.before\", event => {\n  if (event.data.restriction?.radius === 0) event.cancel(\"范围不能为空\");\n});\nevents.after(\"entity.restriction.set.after\", event => {\n  console.log(event.data.accepted, event.data.changed, event.data.current?.radius, event.data.reason);\n});"
+  },
+  {
     id: "Game.entity.getItemState",
     category: "game",
     side: "server",
@@ -6391,6 +6455,21 @@ const apiEntries = [
       'const UriBuilder = await Java.type("android.net.Uri$Builder");\nconst builder = await Java.construct(UriBuilder);',
   },
   {
+    id: "Java.release",
+    category: "java",
+    side: "both",
+    signature: "Java.release(target: JavaObject): Promise<JavaReleaseResult>",
+    description:
+      "回收调用方拥有的 Java 对象句柄引用，返回 released。普通对象仍可能由 Java 代码或其他桥句柄持有，业务文件和连接应先按其类型调用 close。目标为本模组 JavaCallbackRef 或同一代理的返回句柄时，复用回调释放流程，立即禁用 Node 回调，清理待执行回调并异常完成 Java Future。回调注册未完成时等待 ready 后清理。",
+    returns: "Promise<JavaReleaseResult> · released:boolean",
+    thread: "Node -> Java executor -> Node",
+    async: "异步 · 重复释放 false",
+    errors:
+      "需要 java.call。活动句柄属于其他模组时返回 JAVA_HANDLE_NOT_OWNED。句柄已失效或已回收返回 released:false。参数须为含正安全整数 handle 的对象，非法时返回 INVALID_JAVA_RELEASE_REQUEST。模组卸载拒绝 MOD_UNLOADED。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
+    example:
+      '// mod.json permissions 声明 java.call。\nconst Rect = await Java.type("android.graphics.Rect");\nconst rectangle = await Java.construct(Rect);\ntry {\n  await Java.call(rectangle, "set", [0, 0, 16, 16]);\n  console.log(await Java.get(rectangle, "right"));\n} finally {\n  console.log((await Java.release(rectangle)).released);\n}\nconsole.log((await Java.release(rectangle)).released); // false',
+  },
+  {
     id: "Java.implement",
     category: "java",
     signature:
@@ -7247,7 +7326,7 @@ apiEntries.push(
   returns: "Promise<PlayerInventorySwapMutationResult>，包含逻辑槽与物理槽、changed、inventorySent、equipmentSent、previous/current。快照含 firstItem/secondItem、完整 hotbar、物品使用及容器代数、gameType 和权限等级。",
   thread: "Node -> 服务端游戏队列 -> before 回调 -> 游戏 tick -> Node",
   async: "异步 · 可取消 · world.write",
-  errors: "player.inventory.slots.swap.before/after 对所有模组派发，20 游戏 tick 超时默认拒绝。玩家需存活、区域有效且没有使用物品。未链接热栏槽返回 INVENTORY_HOTBAR_SLOT_UNLINKED，映射无效返回 INVENTORY_HOTBAR_MAPPING_INVALID，正在使用物品返回 PLAYER_USING_ITEM，缺少同步发送器返回 PLAYER_EQUIPMENT_SYNC_UNAVAILABLE。恢复时复核玩家/连接/维度、背包对象、两端物品、热栏、会话/容器代数与权限，变化返回 EVENT_GATE_STATE_CHANGED。实际交换后发送背包与包含完整 userData 的 MobEquipmentPacket；未变化时两个发送标志均为 false。options 仅接受 signal 与有限非负 timeoutMs，作为兼容字段接收，未知字段拒绝。",
+  errors: "player.inventory.slots.swap.before/after 对所有模组派发，20 游戏 tick 超时默认拒绝。玩家需存活、区域有效且没有使用物品。未链接热栏槽返回 INVENTORY_HOTBAR_SLOT_UNLINKED，映射无效返回 INVENTORY_HOTBAR_MAPPING_INVALID，正在使用物品返回 PLAYER_USING_ITEM，缺少同步发送器返回 PLAYER_EQUIPMENT_SYNC_UNAVAILABLE。恢复时复核玩家/连接/维度、背包对象、两端物品、热栏、会话/容器代数与权限，变化返回 EVENT_GATE_STATE_CHANGED。实际交换后发送背包与包含完整 userData 的 MobEquipmentPacket；未变化时两个发送标志均为 false。options 仅接受 signal 与有限非负 timeoutMs，作为兼容字段接收，未知字段拒绝。 背包历史物品未解析时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 保存并等待兼容定义恢复。",
   example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst snapshot = await Game.world.snapshot(connection.worldId);\nconst playerId = snapshot.playerIds[0];\nif (!playerId) throw new Error(\"PLAYER_NOT_FOUND\");\nconst player = mcpe.world(connection.worldId).player(playerId);\nconst state = await player.get();\nif (!state) throw new Error(\"PLAYER_NOT_FOUND\");\n// 物理槽 9、10 不依赖当前热栏是否已链接。\nconst swapped = await player.swapInventorySlots(state.dimensionId, 9, 10);\nconsole.log(swapped.firstInventorySlot, swapped.secondInventorySlot);\nconsole.log(swapped.changed, swapped.inventorySent, swapped.equipmentSent);\nconsole.log(swapped.current.firstItem?.id, swapped.current.secondItem?.id);"
 },
 {

@@ -452,6 +452,10 @@ declare module "@mcpe/bridge" {
     /** 修改实体每 tick 世界位移速度的可取消 gate 与结果事件。 */
     "entity.velocity.set.before": EntityVelocitySetBeforePayload;
     "entity.velocity.set.after": EntityVelocitySetAfterPayload;
+    /** PathfinderMob 原生活动范围写入前的可取消服务端门禁。 */
+    "entity.restriction.set.before": EntityRestrictionBeforePayload;
+    /** 原生活动范围提交或拒绝后的实际结果。 */
+    "entity.restriction.set.after": EntityRestrictionAfterPayload;
     /** 添加或移除持久实体标签前的可取消服务端事件。 */
     "entity.tag.add.before": EntityTagBeforePayload;
     "entity.tag.remove.before": EntityTagBeforePayload;
@@ -1575,6 +1579,70 @@ declare module "@mcpe/bridge" {
     readonly reason?: string;
     readonly tick?: number;
     readonly revision?: number;
+  }
+
+  /** 交给 PathfinderMob 原生 AI 使用的三维球形范围。 */
+  export interface EntityRestriction {
+    /** 整数方块坐标，x/z 位于世界坐标范围内，y 位于当前维度高度内。中心区块可以未加载。 */
+    readonly center: Vec3;
+    /** 非负有限数，转换为原生 float 后保存。半径为 0 时原生范围内没有合法坐标。 */
+    readonly radius: number;
+  }
+
+  /** 服务端 PathfinderMob 当前原生活动范围。 */
+  export interface EntityRestrictionState {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly nativeDimensionId: number;
+    readonly type: string;
+    readonly restricted: boolean;
+    /** 清除范围后仍保留的原生中心坐标。 */
+    readonly center: Vec3;
+    /** 原生 float 半径，-1 表示未限制。 */
+    readonly radius: number;
+    /** 原生以主体当前方块坐标计算的 dx²+dy²+dz² < radius²，包含垂直距离。 */
+    readonly withinRestriction: boolean;
+    readonly tick: number;
+    readonly observedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 原生活动范围修改前的纯值事件载荷。 */
+  export interface EntityRestrictionBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId?: ModId;
+    readonly operation: "restriction.set";
+    /** null 调用 clearRestriction，原生保留旧中心。 */
+    readonly restriction: EntityRestriction | null;
+    readonly previous: EntityRestrictionState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 活动范围的实际结算，初次预检失败时可省略 previous。 */
+  export interface EntityRestrictionAfterPayload extends Omit<EntityRestrictionBeforePayload, "entityInstanceId" | "previous"> {
+    readonly entityInstanceId?: string;
+    readonly previous?: EntityRestrictionState;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly reason?: string;
+    readonly current?: EntityRestrictionState;
+    readonly tick: number;
+    readonly revision?: number;
+  }
+
+  export interface EntityRestrictionMutationResult extends EntityRestrictionBeforePayload {
+    readonly accepted: true;
+    readonly changed: boolean;
+    readonly current: EntityRestrictionState;
+    readonly tick: number;
+    readonly revision: number;
+    readonly gated: true;
   }
 
   /** 服务端 ItemEntity 的真实运行期状态副本。 */
@@ -7159,6 +7227,21 @@ declare module "@mcpe/bridge" {
     /** @param options entity.velocity.set.before 可取消，gate 恢复时复核旧速度、原实体与区块实例以及玩家维度状态。 */
     /** @throws INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、VELOCITY_OUT_OF_RANGE、ENTITY_STATE_CHANGED、EVENT_GATE_TIMEOUT、EVENT_GATE_CANCELED、EVENT_GATE_STALE。 */
     setVelocity(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>;
+    /** 读取 PathfinderMob 原生活动范围，需要 world.read。普通 Mob 和玩家没有该字段。 */
+    /** @side server。仅活动 PathfinderMob 子类有效，返回真实中心、半径和主体位置判断。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 非玩家 PathfinderMob 的十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param options 兼容调用选项，读取在游戏线程完成。 */
+    getRestriction(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityRestrictionState>;
+    /** 调用原生 restrictTo 或 clearRestriction，结果报告真实 changed 和 current。 */
+    /** @side server。需要 world.write，entity.restriction.set.before 可取消，20 游戏 tick 超时拒绝。原生 AI 后续仍可覆写，范围为运行期状态。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 非玩家 PathfinderMob 的十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param restriction 三维球形范围或 null，原生使用严格小于半径的判断，清除时保留旧中心。 */
+    /** @param options 兼容调用选项，before gate 复核旧范围、原实体和可写区块实例。 */
+    setRestriction(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, restriction: EntityRestriction | null, options?: RequestOptions): Promise<EntityRestrictionMutationResult>;
     /** 读取活动 ItemEntity 的完整物品、年龄、寿命、拾取延迟、来源及健康值副本。 */
     /** @side server。需要 world.read，目标区块须已加载。新版客户端等待权威移除包，旧客户端可能按默认 6000 提前消失。 */
     /** @param worldId 当前权威世界标识。 */
@@ -8845,7 +8928,7 @@ declare module "@mcpe/bridge" {
     readonly rotateYQuarterTurns?: number;
     /** 绕 Z 轴旋转的 90 度次数，必须是 -3..3 的整数。 */
     readonly rotateZQuarterTurns?: number;
-    /** 旋转后沿三个轴缩放，围绕方块中心 (0.5, 0.5, 0.5) 缩放；每个分量须为有限数值且在 (0, 4]，省略时为 1。法线按逆缩放变换后归一化。 */
+    /** 旋转后沿三个轴缩放，围绕方块中心 (0.5, 0.5, 0.5) 缩放；每个分量须为有限数值且在 (0, 4]，省略时为 1。90 度旋转使用精确轴置换，法线先旋转再按各轴逆缩放并归一化。 */
     readonly scale?: Vec3;
     /** 缩放后沿三个轴平移；各分量须为有限数值且在 -1..1，省略时为 0。最终几何可超出基础方块的 0..1 局部范围。 */
     readonly translation?: Vec3;
@@ -9741,7 +9824,7 @@ declare module "@mcpe/bridge" {
     architecture(): Promise<string>;
   }
 
-  /** 宿主管理的 Java 对象句柄。只允许创建该句柄的 mod 传回使用，不暴露 JNI 指针；所属 Dex loader 注销或 Java bridge 关闭时会清理句柄。失效句柄返回 JAVA_HANDLE_INVALID，跨模组使用返回 JAVA_HANDLE_NOT_OWNED。 */
+  /** 宿主管理的 Java 对象句柄。只允许创建该句柄的 mod 传回使用，不暴露 JNI 指针；Java.release、所属 loader 注销或 Java bridge 关闭时清理引用。失效句柄返回 JAVA_HANDLE_INVALID，跨模组使用返回 JAVA_HANDLE_NOT_OWNED。 */
   export interface JavaObject {
     /** Java 完整类名。 */
     readonly className: string;
@@ -9749,6 +9832,12 @@ declare module "@mcpe/bridge" {
     readonly modId?: ModId;
     /** 宿主内部句柄编号。 */
     readonly handle: number;
+  }
+
+  /** Java.release 的句柄引用回收结果。 */
+  export interface JavaReleaseResult {
+    /** 本次是否回收了一个活动桥引用或回调。重复释放返回 false。 */
+    readonly released: boolean;
   }
 
   /** Java 类的实际加载器类别。ModJavaBridge 将非 bootstrap 加载器统一标记为 host。 */
@@ -9922,6 +10011,11 @@ declare module "@mcpe/bridge" {
       args?: readonly JavaValue[],
       options?: JavaCallOptions
     ): Promise<T>;
+    /** @side both。仅 Android 构建支持，沿用调用方清单执行侧。 */
+    /** 回收调用方的 Java 对象句柄引用。普通对象仍可被 Java 代码或其他桥句柄持有，业务资源应先按类型调用 close。回调代理会复用完整释放流程，禁用 Node 回调并异常完成待处理 Future。 */
+    /** @permission 需要 java.call。 */
+    /** @param target 已创建的 Java 对象或 JavaCallbackRef。回调尚在注册时等待 ready，普通失效句柄和重复释放返回 released:false。 */
+    release(target: JavaObject): Promise<JavaReleaseResult>;
     /** @side both。仅 Android 构建支持。 */
     /** 为 public Java interface 创建异步代理。方法可以声明 void 或 CompletionStage<T>/CompletableFuture<T>，T 可为 Void、String、Boolean 或 Byte/Short/Integer/Long/Float/Double。 */
     /** @permission 需要 java.call。 */
@@ -11011,6 +11105,17 @@ declare module "@mcpe/bridge" {
     /** @param velocity 有限的 x/y/z 世界位移向量，每分量绝对值不超过 10。 */
     /** @param options before gate 可取消，复核旧速度、原实体和区块实例以及玩家维度状态，支持当前 Level 持有的玩家句柄。 */
     setVelocity(dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>;
+    /** 读取此句柄对应 PathfinderMob 的原生活动范围。 */
+    /** @side server。需要 world.read，目标必须为活动 PathfinderMob 子类。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param options 兼容调用选项，读取在游戏线程完成。 */
+    getRestriction(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityRestrictionState>;
+    /** 设置或清除原生活动范围，经过 entity.restriction.set.before/after 与旧态复核。 */
+    /** @side server。需要 world.write，原生拴绳或村庄 AI 后续仍可改写该运行期范围。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param restriction 原生三维球形范围，或使用 null 清除并保留原生中心。 */
+    /** @param options before 可取消，20 游戏 tick 超时拒绝。 */
+    setRestriction(dimensionId: DimensionId, restriction: EntityRestriction | null, options?: RequestOptions): Promise<EntityRestrictionMutationResult>;
     /** 读取此句柄对应的服务端掉落物真实物品、年龄、寿命和拾取状态。 */
     /** @side server。需要 world.read，目标必须为已加载活动 ItemEntity。 */
     /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
