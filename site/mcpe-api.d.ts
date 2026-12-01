@@ -348,6 +348,10 @@ declare module "@mcpe/bridge" {
     "entity.rotation.set.before": EntityRotationBeforePayload;
     /** 朝向动作完成或拒绝后的实际状态事件。 */
     "entity.rotation.set.after": EntityRotationAfterPayload;
+    /** Villager 交易资料整表替换前的可取消事件。 */
+    "entity.offers.set.before": EntityOffersSetBeforePayload;
+    /** 交易资料写入结算，current 为实际原生当前值或 null。 */
+    "entity.offers.set.after": EntityOffersSetAfterPayload;
     /** 同一方块 aux 状态修改前的权威可取消 gate。 */
     "world.blockData.set.before": WorldBlockDataSetBeforePayload;
     /** aux 状态写入结算，包含原生回调后的实际当前值。 */
@@ -773,12 +777,20 @@ declare module "@mcpe/bridge" {
     /** 添加玩家效果的可取消门禁。 */
     "player.effect.add.before": PlayerWriteBeforePayload & {
       readonly effectId: EffectIdentifier;
+      readonly resourceId: ItemIdentifier;
+      readonly dimensionId: DimensionId;
+      readonly previous: PlayerEffectSnapshot | null;
       readonly durationTicks: number;
       readonly amplifier: number;
       readonly showParticles: boolean;
     };
     /** 移除玩家效果的可取消门禁。 */
-    "player.effect.remove.before": PlayerWriteBeforePayload & { readonly effectId: EffectIdentifier };
+    "player.effect.remove.before": PlayerWriteBeforePayload & {
+      readonly effectId: EffectIdentifier;
+      readonly resourceId: ItemIdentifier;
+      readonly dimensionId: DimensionId;
+      readonly previous: PlayerEffectSnapshot | null;
+    };
     /** 修改玩家能力的可取消门禁。 */
     "player.abilities.set.before": PlayerWriteBeforePayload & { readonly abilities: PlayerAbilitiesUpdate };
     /** 选择玩家快捷栏槽位的可取消门禁。 */
@@ -824,12 +836,20 @@ declare module "@mcpe/bridge" {
     /** 玩家效果添加完成或被拒绝后的观察事件。 */
     "player.effect.add.after": PlayerWriteAfterPayload & {
       readonly effectId: EffectIdentifier;
+      readonly resourceId?: ItemIdentifier;
+      readonly dimensionId?: DimensionId;
+      readonly previous?: PlayerEffectSnapshot | null;
       readonly durationTicks: number;
       readonly amplifier: number;
       readonly showParticles: boolean;
     };
     /** 玩家效果移除完成或被拒绝后的观察事件。 */
-    "player.effect.remove.after": PlayerWriteAfterPayload & { readonly effectId: EffectIdentifier };
+    "player.effect.remove.after": PlayerWriteAfterPayload & {
+      readonly effectId: EffectIdentifier;
+      readonly resourceId?: ItemIdentifier;
+      readonly dimensionId?: DimensionId;
+      readonly previous?: PlayerEffectSnapshot | null;
+    };
     /** 玩家能力写入完成或被拒绝后的观察事件。 */
     "player.abilities.set.after": PlayerWriteAfterPayload & {
       readonly abilities: PlayerAbilitiesUpdate;
@@ -2672,6 +2692,82 @@ declare module "@mcpe/bridge" {
     readonly authoritative: true;
     readonly tick?: number;
     readonly revision?: number;
+  }
+
+  /** Villager 交易资料描述。仅保存和匹配资料，uses/maxUses 沿原生 Int 范围。 */
+  export interface EntityTradeOfferDescriptor {
+    /** 主输入物品，count 省略为 1，aux 省略为 0。 */
+    readonly buyA: ItemDescriptor;
+    /** 可选第二输入，null 表示没有第二输入。 */
+    readonly buyB?: ItemDescriptor | null;
+    /** 输出物品，数量仍须符合该物品原生最大堆叠。 */
+    readonly sell: ItemDescriptor;
+    /** 已使用次数，0..2147483647，省略为 0。 */
+    readonly uses?: number;
+    /** 最大使用次数，0..2147483647，省略为 7；uses 达到此值时配方停用。 */
+    readonly maxUses?: number;
+    /** 奖励经验标记，省略 true；本方法保存该标记。 */
+    readonly rewardExp?: boolean;
+  }
+
+  /** 已完整解析的交易资料值副本，可直接复用于 setOffers。 */
+  export interface EntityTradeOffer {
+    readonly buyA: ItemSnapshot;
+    readonly buyB: ItemSnapshot | null;
+    readonly sell: ItemSnapshot;
+    readonly uses: number;
+    readonly maxUses: number;
+    readonly rewardExp: boolean;
+  }
+
+  /** 服务端 Villager 交易资料快照，列表保留原生记录顺序。 */
+  export interface EntityOffersSnapshot {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly offers: readonly EntityTradeOffer[];
+    readonly observedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  /** 交易资料替换的可取消 before 值，20 个游戏 tick 超时拒绝。 */
+  export interface EntityOffersSetBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId: ModId;
+    readonly previous: readonly EntityTradeOffer[];
+    readonly offers: readonly EntityTradeOffer[];
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 实际交易资料写后状态。原生异常后保留已发生的整表替换结果。 */
+  export interface EntityOffersSetAfterPayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId: ModId;
+    readonly accepted: boolean;
+    readonly reason?: string;
+    readonly previous?: readonly EntityTradeOffer[];
+    readonly offers?: readonly EntityTradeOffer[];
+    readonly current: readonly EntityTradeOffer[] | null;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  export interface EntityOffersMutationResult extends Omit<EntityOffersSetAfterPayload, "sourceModId" | "accepted" | "previous" | "current"> {
+    readonly accepted: true;
+    readonly gated: true;
+    readonly previous: readonly EntityTradeOffer[];
+    readonly current: readonly EntityTradeOffer[];
   }
 
   /** Mob 当前装备槽的 JSON 值快照。 */
@@ -7087,6 +7183,21 @@ declare module "@mcpe/bridge" {
   };
 
   export interface GameEntityApi {
+    /** 读取 Villager 的交易资料值副本。@side server。需要 world.read，含原生 Villager 与以其为基础的自定义实体。 */
+    /** @param worldId 权威世界的稳定标识。 */
+    /** @param entityId Villager 的十进制 EntityUniqueID。 */
+    /** @param dimensionId Villager 当前所在的已创建内建或自定义维度。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队读取。 */
+    /** @throws ENTITY_NOT_VILLAGER、MERCHANT_OFFERS_UNRESOLVED、ITEM_SNAPSHOT_UNAVAILABLE，以及标准世界/维度/实体/权限错误。 */
+    getOffers(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityOffersSnapshot>;
+    /** 完整替换 Villager 交易资料。@side server。需要 world.write，使用 entity.offers.set.before/after。 */
+    /** @param worldId 权威世界的稳定标识。 */
+    /** @param entityId Villager 的十进制 EntityUniqueID。 */
+    /** @param dimensionId Villager 当前所在的已创建内建或自定义维度。 */
+    /** @param offers 完整新列表，空数组清空。buyA/sell 必填、buyB 可省略或 null，物品支持命名空间 ID 和既有 typed userData。uses/maxUses 省略为 0/7，rewardExp 省略 true。无额外配方数量上限。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队写入。before 最多 20 个游戏 tick，恢复时重验世界世代、权限、原实体/区块/交易代次及原始资料和相关物品定义。 */
+    /** @throws MERCHANT_OFFERS_UNRESOLVED 表示未知原 Tag 保留且拒绝覆盖。另有 ENTITY_NOT_VILLAGER、ENTITY_OFFERS_STATE_CHANGED、INVALID_TRADE_OFFERS、INVALID_TRADE_OFFER、TRADE_USAGE_OUT_OF_RANGE、ITEM_*、NBT_*、EVENT_GATE_*、ENTITY_OFFERS_NATIVE_EXCEPTION。 */
+    setOffers(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, offers: readonly EntityTradeOfferDescriptor[], options?: RequestOptions): Promise<EntityOffersMutationResult>;
     /** 设置 Entity 存储朝向，并将 Mob/Player 头部偏航角对齐请求值。@side server。需要 world.write，使用 entity.rotation.set.before/after。 */
     /** @param worldId 当前权威世界的稳定标识。 */
     /** @param entityId 实体或玩家的十进制唯一 ID。 */
@@ -7588,6 +7699,7 @@ declare module "@mcpe/bridge" {
     getEffects(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEffectsSnapshot>;
     /** 添加或合并 Mob/Player 状态效果，复用 Mob::addEffect 原生保存、属性、粒子和同步行为。 */
     /** @side server。需要 world.write，经过 entity.effect.add.before/after。提交前复核原实例/可写区块、效果定义身份和权限，保留实际效果 tick 的自然递减与到期。同区块内移动允许继续。 */
+    /** 按原生合并后的 amplifier 和 remove→apply 顺序预检 buff/modifier 中间及最终计算，失败返回 ENTITY_EFFECT_ATTRIBUTE_CALCULATION_OVERFLOW 并保留原效果与属性。 */
     /** @param worldId 已连接的权威世界标识。 */
     /** @param entityId 实体十进制 EntityUniqueID。 */
     /** @param dimensionId 实体当前所在维度。 */
@@ -7600,6 +7712,7 @@ declare module "@mcpe/bridge" {
       durationTicks: number, amplifier: number, showParticles: boolean, options?: RequestOptions): Promise<EntityEffectMutationResult>;
     /** 移除指定效果，不存在或 gate 中自然到期时成功返回 removed:false。 */
     /** @side server。需要 world.write，经过 entity.effect.remove.before/after。复核原实例/可写区块、定义身份、权限及效果变更代数，保留实际 tick 的自然递减与到期。 */
+    /** 移除 modifier 或重置 Absorption 的属性预检失败时返回 ENTITY_EFFECT_ATTRIBUTE_CALCULATION_OVERFLOW，在原生状态改变前拒绝。 */
     /** @param worldId 已连接的权威世界标识。 */
     /** @param entityId 实体十进制 EntityUniqueID。 */
     /** @param dimensionId 实体当前所在维度。 */
@@ -8098,6 +8211,7 @@ declare module "@mcpe/bridge" {
     /** @param showParticles 是否显示效果粒子。 */
     /** @param playerId 玩家名或 EntityUniqueID 十进制字符串。省略、空字符串或 null 使用本地玩家。 */
     /** @param options 调用选项。普通宿主写请求入队后不支持取消或超时中断。 */
+    /** before 捕获 previous 效果、原玩家/连接/区块和定义，复核效果代数与实际 tick，允许自然递减/到期。服务端按合并后强度预检属性，客户端保留本地效果副本行为。 */
     addEffect(worldId: WorldId, effectId: EffectIdentifier, durationTicks: number, amplifier: number, showParticles: boolean, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerMutationResult>;
     /** 移除玩家当前的指定状态效果。 */
     /** @side both。客户端只修改当前连接 Level 的本地玩家状态。 */
@@ -8106,6 +8220,7 @@ declare module "@mcpe/bridge" {
     /** @param effectId 原版效果整数 ID，或已注册动态效果资源 ID。 */
     /** @param playerId 玩家名或 EntityUniqueID 十进制字符串。省略、空字符串或 null 使用本地玩家。 */
     /** @param options 调用选项。普通宿主写请求入队后不支持取消或超时中断。 */
+    /** before 后重验原玩家/连接/区块、定义、效果代数和实际 tick，允许缺失或自然到期。服务端移除前复用属性有限值预检，客户端只修改本地玩家副本。 */
     removeEffect(worldId: WorldId, effectId: EffectIdentifier, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerMutationResult>;
     /** 设置玩家的六项公开能力标志。flying 为 true 时 mayfly 必须为 true。 */
     /** @side both。客户端只修改当前连接 Level 的本地玩家状态。 */
@@ -9967,7 +10082,7 @@ declare module "@mcpe/bridge" {
     /** @side both。在当前模组的 Node isolate 执行。 */
     /** @param callback 要执行的回调。 */
     defer(callback: () => void | Promise<void>): void;
-    /** 等待指定毫秒数，signal 中止时拒绝。 */
+    /** 等待指定毫秒数，signal 中止时拒绝。模组卸载撤销已登记等待并以 MOD_UNLOADED 拒绝。 */
     /** @side both。在当前 Node isolate 的定时器队列完成等待。 */
     /** @param milliseconds 等待时长。 */
     /** @param options 用于 signal 取消休眠。休眠时长由 milliseconds 决定。 */
@@ -11098,6 +11213,17 @@ declare module "@mcpe/bridge" {
 
   /** 实体面向对象包装，只保存冻结的世界和实体标识值，不持有游戏对象指针。每次调用由宿主在游戏线程重新校验当前世界与实体，游戏命令队列不设容量上限。普通宿主请求当前不会根据 signal/timeoutMs 中断已入队操作。 */
   export interface Entity {
+    /** 读取 Villager 交易资料。@side server。需要 world.read；Player 继承此方法时返回 ENTITY_NOT_VILLAGER。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队读取。 */
+    /** @throws MERCHANT_OFFERS_UNRESOLVED 表示完整原始 Offers 仍保留；Entity.get 的 offersAvailable 可发现该状态。 */
+    getOffers(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityOffersSnapshot>;
+    /** 通过可取消门禁完整替换 Villager 交易资料。@side server。需要 world.write；Player 继承此方法时返回 ENTITY_NOT_VILLAGER。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param offers 完整新列表，空数组清空。原交易无法解析时拒绝覆盖，支持 ItemDescriptor 的命名空间 ID 和 typed userData。 */
+    /** @param options 调用选项，before 最多等待 20 个游戏 tick，signal/timeoutMs 不取消已入队写入。 */
+    /** @throws ENTITY_NOT_VILLAGER、MERCHANT_OFFERS_UNRESOLVED、ENTITY_OFFERS_STATE_CHANGED，以及 Game.entity.setOffers 的校验、权限与门禁错误。 */
+    setOffers(dimensionId: DimensionId, offers: readonly EntityTradeOfferDescriptor[], options?: RequestOptions): Promise<EntityOffersMutationResult>;
     /** 设置存储朝向及 Mob/Player 头部偏航角。@side server。需要 world.write，使用 entity.rotation.set.before/after。Player 继承并要求显式稳定 ID。 */
     /** @param dimensionId 实体当前所在的已创建维度资源 ID。 */
     /** @param rotation x 为 -90..90 俯仰角，y 为有限偏航角，z 固定为 0。坐骑可以附加有效朝向。 */
@@ -11439,6 +11565,7 @@ declare module "@mcpe/bridge" {
     getEffects(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEffectsSnapshot>;
     /** 添加或合并绑定实体的效果，需要服务端 world.write。 */
     /** 提交前复核原实例/可写区块、效果定义和权限，允许实际效果 tick 的自然递减/到期与同区块移动。 */
+    /** 使用原生合并强度按 remove→apply 顺序预检属性，计算溢出在状态改变前拒绝。 */
     /** @param dimensionId 实体当前所在维度。 */
     /** @param effectId 原版整数 1..23 或已注册命名空间资源 ID。 */
     /** @param durationTicks 沿用玩家接口 1..1728000 tick。 */
@@ -11449,6 +11576,7 @@ declare module "@mcpe/bridge" {
       showParticles: boolean, options?: RequestOptions): Promise<EntityEffectMutationResult>;
     /** 移除绑定实体的效果，不存在时 removed:false，需要服务端 world.write。 */
     /** 复核原实例/可写区块、定义和权限，允许实际 tick 的自然到期，移除后重加使旧请求失效。 */
+    /** modifier 移除或 Absorption 重置发生属性计算溢出时，在状态改变前拒绝。 */
     /** @param dimensionId 实体当前所在维度。 */
     /** @param effectId 原版整数或已注册命名空间 ID。 */
     /** @param options before 可取消，普通 signal/timeoutMs 不取消请求。 */
@@ -11769,11 +11897,13 @@ declare module "@mcpe/bridge" {
     /** @param amplifier 效果强度整数，范围 0 到 255。 */
     /** @param showParticles 是否显示效果粒子。 */
     /** @param options 普通宿主写请求入队后不支持取消或超时中断。 */
+    /** before 保存 previous 效果并复核原玩家/区块、定义、变更代数与实际 tick，服务端合并后预检属性，客户端仅更新本地效果副本。 */
     addEffect(effectId: EffectIdentifier, durationTicks: number, amplifier: number, showParticles: boolean, options?: RequestOptions): Promise<PlayerMutationResult>;
     /** 移除该玩家的指定状态效果。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
     /** @param effectId 原版效果整数 ID，或已注册动态效果资源 ID。 */
     /** @param options 普通宿主写请求入队后不支持取消或超时中断。 */
+    /** 复核原玩家/区块、定义、效果代数和实际 tick，允许自然到期；服务端预检属性移除，客户端保留本地副本行为。 */
     removeEffect(effectId: EffectIdentifier, options?: RequestOptions): Promise<PlayerMutationResult>;
     /** 设置该玩家的六项公开能力标志。flying 为 true 时 mayfly 必须为 true。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
