@@ -5927,7 +5927,7 @@ declare module "@mcpe/bridge" {
     readonly carriedItemAvailable?: boolean;
     /** EnderMan 提供。false 表示 carried/carriedData 原始资料尚未解析，携带方块不激活，拾取/放置 AI 暂停。 */
     readonly carryingBlockAvailable?: boolean;
-    /** Villager 提供。false 表示原 Offers 已保留但当前原生交易解码尚未接入；true 表示没有待解析交易资料。 */
+    /** Villager 提供。false 表示原 Offers 含未知物品/字段或非法资料，完整原 Tag 保留未激活；true 表示交易资料已完整解析或没有待解析资料。当前快照只报告原生资料状态。 */
     readonly offersAvailable?: boolean;
     /** ItemEntity 提供。false 表示历史独立 Item 尚未解析，详细状态可从 getItemState 读取。 */
     readonly itemAvailable?: boolean;
@@ -7218,7 +7218,7 @@ declare module "@mcpe/bridge" {
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getEquipment(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEquipmentSnapshot>;
     /** 设置 HumanoidMonster 的手持或护甲槽；null 清空槽位。仅 HumanoidMonster 支持写入。 */
-    /** @side server。需要 world.write；entity.equipment.slot.set.before/after gate 会复核 Mob 身份、维度、装备快照及槽位。 */
+    /** @side server。需要 world.write；entity.equipment.slot.set.before/after gate 复核原实体/可写区块、完整装备和 replacement NBT，并重验原生 wearable 槽及最大堆叠数。同区块内移动允许继续，原区块失效会在 setter/发包前拒绝。 */
     /** @param worldId 目标世界标识。 */
     /** @param entityId HumanoidMonster 的十进制 EntityUniqueID。 */
     /** @param dimensionId 实体当前维度。 */
@@ -11193,7 +11193,7 @@ declare module "@mcpe/bridge" {
     getEquipment(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEquipmentSnapshot>;
     /** 替换 HumanoidMonster 的指定装备槽；null 清空，护甲须匹配槽位。 */
     /** @throws ARMOR_DATA_UNRESOLVED 表示目标护甲尚未解析；CARRIED_ITEM_DATA_UNRESOLVED 只拒绝未解析手持的 hand 写入，独立护甲槽仍可写。 */
-    /** @side server。需要 world.write；通过 entity.equipment.slot.set.before/after gate。 */
+    /** @side server。需要 world.write；通过 entity.equipment.slot.set.before/after gate，提交前重验原实体/可写区块、完整装备和 replacement 物品。同区块内移动允许继续。 */
     /** @param dimensionId 实体当前维度。 */
     /** @param slot hand、helmet、chestplate、leggings 或 boots。 */
     /** @param item 命名空间物品描述或 null。 */

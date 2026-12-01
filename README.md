@@ -32,7 +32,7 @@ HumanoidMonster 的独立 `ItemInHand` 也保留完整原始 Tag。未知资源�
 
 EnderMan 的 `carried` 与 `carriedData` 在调用基类加载和修改同步元数据之前复制为原始 Tag。未知方块资源、错误 Tag 类型、aux 超出 0..255 或空方块带非零 aux 时保留原值，`EntitySnapshot.carryingBlockAvailable=false` 标记未激活。拾取/放置 AI 的开始与已排定 tick 都在世界副作用前检查可用性，未解析携带值不会被 AIR 替换、拾取新方块覆盖或生成假掉落。恢复兼容定义后重新载入可恢复命名空间方块及完整 aux，运行时槽位超过 255 也保持完整。
 
-Villager 的原始 `Offers` 在调用基类加载前完成值复制，任意 Tag 类型及所有嵌套交易物品/计数/未知元数据随正常实体存档原样保存。当前 MerchantRecipeList 的解码、匹配和网络适配仍待实现，存在 Offers 字段时保持 `offersAvailable=false`，getOffers 不暴露伪造的空交易列表，职业、个人 AI 和独立库存继续处理。一般实体快照可发现该状态，恢复模组定义本身不会使尚未实现的交易解码激活；缺少 Offers 的存档重载会清除旧待解析资料，`offersAvailable=true` 表示没有待解析交易资料。
+Villager 的原始 `Offers` 在调用基类加载前完成值复制。MerchantRecipeList 已接入整表解码、保存、匹配与用量记账，记录顺序沿存档保留，原生配方数量不另设上限。已支持 `Recipes` 列表，每条必填 `buyA` 或 `buy`（两者互斥）与 `sell`，可选 `buyB`。物品按完整存档格式解析，输入匹配原生物品身份、aux、完整 userData 和足够数量，输出匹配物品、aux、userData 与精确数量；匹配只返回当前原生配方，不消耗堆叠。`uses`/`maxUses` 为非负 Int，省略时分别为 0/7，达到 maxUses 后停用；`rewardExp` 为可选 0/1 Byte，省略 true，仅保存奖励标记。未知资源、字段、Tag 类型或非法计数保留整份原 Tag 并令 `offersAvailable=false`，恢复兼容定义后重新载入可恢复。全表安装前异常同样保留原来源，不激活半份配方。已知配方保存保留原字段拼写、默认字段的缺省和物品原值，用量改变时更新 uses。`notifyTrade` 只对当前列表持有且未耗尽的记录递增一次 uses，并标记实体区块；配方替代只接纳相同物品、输入不更贵且输出不少并至少一项更优的记录，保持原索引。原始任意类型 Offers 和未解析列表仍保留且阻止覆盖，职业、个人 AI 与独立库存继续处理。当前数据层可用，交易菜单、实际库存支付/发货与网络会话仍待接入。旧 FriendlyByteBuf 路径缺少实现，调用明确抛 `MERCHANT_NETWORK_UNSUPPORTED`，游戏不存在可伪装成功的交易交互链。
 
 未解析记录仍归所属实体，实体自然死亡、被移除或世界删除时沿原生规则移除该存储，未知资料无法生成实际掉落。
 
