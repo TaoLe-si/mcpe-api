@@ -20,6 +20,10 @@ Player OOP 句柄由 `mcpe.runtime.currentPlayer()` 或 `mcpe.world(worldId).pla
 
 ## 事件与异步安全
 
+`Game.player.selectHotbarSlot/setInventorySlot/setEnchantments/giveItem/setArmorSlot` 和对应 OOP 方法支持托管世界的本地玩家及远程玩家。服务端通过 `Player` 原生同步器更新目标库存、热栏或护甲界面，并向相关观察者同步完整手持或护甲数据。本地回环共用这一路由。
+
+模组 `Game.player` 和 OOP `Player` 写入在 before 阶段记录 `playerInstanceId`，提交前重新定位并核对同一原生 Player 实例。相同玩家名称、唯一 ID 和连接 GUID 被新对象复用时，旧请求返回 `PLAYER_TARGET_CHANGED`，玩家已离线返回 `PLAYER_NOT_FOUND`。这也覆盖本地玩家空 ID 句柄与背包、热栏、权限、重生点、物品使用等专用写入路径。
+
 `events.before(name, listener)` 和 `events.after(name, listener)` 使用同一事件名表示两个阶段。已接入的游戏事件会广播给所有已加载 JavaScript 模组，before 由各模组共同参与，任一模组取消即拒绝动作，after 也会广播给所有模组。普通 `events.emit/dispatch` 仍按每个模组的 FIFO 队列处理；宿主 before gate 与 after 广播采用独立可重入调度，因此监听器等待同模组的 `Game.*` 写入不会造成 FIFO 自锁。每个模组收到独立的递归冻结 JSON payload。任一模组取消或失败时 gate 立即且只拒绝一次，不等待其余挂起监听器；等待中的模组卸载也会立即拒绝同一 gate 并清理 nonce，迟到结果不会重复结算。Before 监听器可以调用 `waitUntil()` 等待异步检查，并对可取消事件调用 `cancel(reason)` 或 `preventDefault(reason)`。订阅选项里的 `signal` 会解除监听器订阅，不会取消当前事件。`events.dispatch()` 的 `RequestOptions.signal` 可取消自定义事件 before 默认阶段，随后仍会派发 after 结果。`EventListenerOptions.timeoutMs` 限制监听器等待，超时会取消 before 默认阶段，但不会强行终止已经运行的 JS 回调。当前世界生命周期通知是游戏线程异步投递，before 取消不会追溯撤销已经完成的游戏动作。
 
 当前游戏写入挂点包括 `world.setBlock.before/after`、`entity.remove.before/after`、`entity.health.heal.before/after`、`entity.target.set.before/after`、`entity.persistent.set.before/after`、`entity.leashHolder.set.before/after`、`entity.owner.set.before/after`、`player.hotbar.link.before/after`、`player.itemUse.stop.before/after`、`world.particle.spawn.before/after`、`world.experienceOrb.spawn.before/after`、`world.item.spawn.before/after`、`Game.player` 写入事件，以及世界天气、默认出生点、昼夜循环、实体生成、自然生物生成和敌对生物生成设置事件。setBlock hook 只覆盖由 `Game.world.enqueue()` 提交的单条 `setBlock` 命令。实体删除 before 载荷带当前维度、实体类型和位置快照，gate 恢复时重新定位并复核相同实体；成功后 after 的 current 可能为空对象。玩家写入事件名为 `player.experience.add`、`player.experience.addLevels`、`player.health.set`、`player.health.heal`、`player.gameType.set`、`player.vitals.set`、`player.effect.add`、`player.effect.remove`、`player.abilities.set`、`player.hotbar.link`、`player.itemUse.stop` 和 `player.item.enchantments.set`，事件在操作对应名称后添加 `.before` 或 `.after`。Before 可在真实写入前取消，after 只报告提交结果。所有已加载模组均可观察和拦截这些事件，任一 before 监听器取消即拒绝；写入 gate 最多等待 20 个游戏 tick，超时默认拒绝。模组 Game API 发起的 world/setBlock/player/entity 写入事件在 payload 根部提供 `sourceModId`，网络玩家动作触发的事件没有该字段。
@@ -44,7 +48,7 @@ events.after("player.chat.after", event => {
 });
 ```
 
-`block.break.before/after` 已接入权威服务端的 `RemoveBlockPacket` 路径，覆盖所有有效非空气方块。客户端预测不会派发这两个事件。Before 和 after 会向所有已加载 JavaScript 模组广播，任一 before 监听器取消或 20 个游戏 tick 内没有完成时默认拒绝。Before payload 包含 `worldId`、`dimensionId`、`playerId`、`position`、`face: -1`、被破坏的 `block` 和选中的 `tool` 快照。该协议包不携带破坏面，因此 `face` 固定为 `-1`。After 追加 `accepted`、`executedOn: "server"`、`authoritative: true` 以及可选 `reason`。宿主会在重放前复核世界代际、维度、玩家状态、距离、编辑权限、方块状态和工具 `id/count/aux` 快照。专用 ServerInstance 已接入 ModHost/Node 启动，有活动模组运行时的权威服务端路径会派发这些事件。普通方块物品的放置订阅见下方独立的 block.place.before/after。
+`block.break.before/after` 已接入权威服务端的 `RemoveBlockPacket` 路径，覆盖所有有效非空气方块。客户端预测不会派发这两个事件。Before 和 after 会向所有已加载 JavaScript 模组广播，任一 before 监听器取消或 20 个游戏 tick 内没有完成时默认拒绝。Before payload 包含 `worldId`、`dimensionId`、`playerId`、`position`、`face: -1`、被破坏的 `block` 和选中的 `tool` 快照。该协议包不携带破坏面，因此 `face` 固定为 `-1`。After 追加 `accepted`、`executedOn: "server"`、`authoritative: true` 以及可选 `reason`。宿主会在重放前复核世界代际、原玩家实例、维度、距离、编辑权限、方块状态、热栏及物理链接槽、完整工具 NBT，以及可写且后处理完成的目标区块实例。专用 ServerInstance 已接入 ModHost/Node 启动，有活动模组运行时的权威服务端路径会派发这些事件。普通方块物品的放置订阅见下方独立的 block.place.before/after。 拒绝后的方块修正只发给原玩家实例仍处于原维度且可用的会话。
 
 `block.use.before/after` 已接入权威服务端的 `UseItemPacket` 点击方块路径，只处理 face 0..5、玩家有效、距离不超过 12 格且有编辑权限的请求。它覆盖 `Block::use` / `GameMode::useItemOn` 及其可能产生的 BlockItem 放置副作用。Before 在所有已加载 JavaScript 模组间聚合，任一监听器取消或 20 个游戏 tick 内未完成时默认拒绝。Payload 包含 `worldId`、`dimensionId`、`playerId`、`operation: "useItemOnBlock"`、点击坐标 `position`、`face`、点击方块快照 `block`、协议包物品快照 `item`、服务端当前槽位快照 `selectedItem`，以及相邻潜在放置目标 `adjacentBlock`（位置、ID 和 aux）。宿主在重放前复核世界代际、维度、玩家位置、点击和相邻方块状态、距离、编辑权限、选中槽与物品快照。After 的 `accepted` 表示 `Block::use` 或 `GameMode::useItemOn` 返回 true，并附带 `executedOn: "server"`、`authoritative: true` 和可选 `reason`。空中物品使用、`InteractPacket` 实体交互和独立的 `block.place.before/after` 各走其他路径。专用 ServerInstance 启动活动模组运行时后，该权威服务端路径也会派发脚本事件。
 
@@ -755,15 +759,16 @@ await Game.registry.registerCustom("terrain_rule", {
 
 模板内部双箱和静态活塞连接使用相对坐标，放置时重定位，外部连接断开，运动活塞与 MovingBlock 拒绝。地图每次放置分配新 ID 组，同一次放置中相同来源复用同一新 ID，父地图关系同步改写。像素、中心、缩放和地理维度资源语义保留，模板内部展示框装饰重定位，外部实体或锚点装饰断开。
 
-`world.structure.place.before` 的 `structure` 是 `WorldStructureSummary`，包含方块/BE/地图数量、全部地图来源 ID 和目标绝对范围。完整 typed BE、像素和私有 ModData 保留在宿主不可变命令内。预检使用原生 factory/load/save 核对类型和数据，等待事件后重验目标 BE 实例、内容、区块及资源注册。提交会关闭目标打开的容器，同种 BE 替换内容，方块种类改变时保留原生移除、掉落和邻居更新。`after.result` 的 `blockEntitiesInstalled`、`mapsCreated`、`completed` 和 `mismatches` 给出实际结算，中途异常也保留真实部分结果，已发生行为保留。生成器的 `structure_generation` 消费入口当前仍只接受普通方块模板，富模板准确返回 `STRUCTURE_GENERATION_BLOCK_ENTITY_UNSUPPORTED`。
+`world.structure.place.before` 的 `structure` 是 `WorldStructureSummary`，包含方块/BE/地图数量、全部地图来源 ID 和目标绝对范围。完整 typed BE、像素和私有 ModData 保留在宿主不可变命令内。预检使用原生 factory/load/save 核对类型和数据，等待事件后重验目标 BE 实例、内容、区块及资源注册。提交会关闭目标打开的容器，同种 BE 替换内容，方块种类改变时保留原生移除、掉落和邻居更新。`after.result` 的 `blockEntitiesInstalled`、`mapsCreated`、`completed` 和 `mismatches` 给出实际结算，中途异常也保留真实部分结果，已发生行为保留。
 
-先通过 `registerCustom("structure", ...)` 登记方块结构，再用 `structure_generation` 指定自然生成规则。每个新区块按规则 ID 顺序抽样，使用种子和区块坐标确定候选位置，只接受一个实际改变区块的结构。结构的边界框须完全容纳于单个区块，最多 1024 格，块类型须没有方块实体。最多登记 32 条自然生成规则。
+先通过 `registerCustom("structure", ...)` 登记结构，再用 `structure_generation` 指定自然生成规则。每个新区块按规则 ID 顺序抽样，使用种子和区块坐标确定候选位置，只接受一个实际放置的结构。结构的边界框须完全容纳于单个区块，最多 1024 格，最多登记 32 条自然生成规则。自然生成支持与手动放置相同的完整 BE、容器、ModData、内部连接和地图值，规则所属模组写入其他模组的资料需要声明 `world.modData.writeAny`。
 
 ```js
 await Game.registry.registerCustom("structure", {
   id: "example:stone_marker",
   data: { blocks: [
     { offset: { x: -1, y: 0, z: 0 }, block: { id: "minecraft:stonebrick" } },
+    { offset: { x: 0, y: 0, z: 0 }, block: { id: "minecraft:chest" } },
     { offset: { x: 0, y: 1, z: 0 }, block: { id: "minecraft:stonebrick" } }
   ] }
 });
@@ -774,9 +779,18 @@ await Game.registry.registerCustom("structure_generation", {
     minY: 62, maxY: 64, chancePerMillion: 15000, replace: "air"
   }
 });
+events.on("world.structure.generate.after", event => {
+  console.log(event.ruleId, event.dimensionId, event.chunkPosition,
+    event.blocksInstalled, event.blockEntitiesInstalled,
+    event.mapsCreated, event.completed, event.error);
+});
 ```
 
-生成器保留结构内部相对位置，把最低格放在 `minY..maxY` 的有效范围。默认 `replace: "air"` 在全体目标格均为空气时放置，`"any"` 允许覆盖基础地形。规则在普通地形替换后、原版后处理前执行，结果由区块保存。`Game.world.placeStructure` 继续处理游戏线程手动放置和对应事件。
+生成器保留结构内部相对位置，把最低格放在 `minY..maxY` 的有效范围。默认 `replace: "air"` 在基础地形的全体目标格均为空气时选中，`"any"` 允许覆盖基础地形。普通方块模板沿既有 worker 路径应用。富模板的 worker 同时记录不可变值计划，原生后处理结束后由游戏线程安装完整模板，此时恢复模板全部格子并覆盖这些格子的原版后处理改动。安装不会等待 Node，也不会进入手动放置的可取消 gate。
+
+待安装或待恢复区块暂不对正常世界读取、实体 tick 和客户端发送开放。安装尝试使用原生后处理区域的非阻塞锁，忙时后续 tick 重试。规则、模板和引用的自定义方块、物品、BE 注册资料需要匹配，缺少模组或定义变化会保留原始计划与进度并报告 `STRUCTURE_GENERATION_DEFINITION_UNAVAILABLE` 或 `STRUCTURE_GENERATION_DEFINITION_CHANGED`。恢复相同定义后可继续，暂停期间不会改用新定义覆盖旧计划。
+
+区块日志与 BE 在同一批存档中保存逐格安装进度和固定地图 ID 映射。中途异常保留已发生效果，后续尝试跳过已完成格子。完成日志继续保留地图备份，重载时仅修复缺失的全局地图记录，已运行的容器内容、地形和地图探索保持当前值。`world.structure.generate.after` 只发送数量、范围与错误摘要，`blocksInstalled` 表示日志已完成格子数，`partialEffects` 表示失败尝试已进入原生写入或创建地图。事件不暴露完整 typed 值或其他模组的 ModData。
 
 ### 自定义方块刻
 
@@ -814,6 +828,10 @@ events.on("block.tick", event => {
 `Game.world.getDayCycleActive` 读取昼夜循环当前状态，`setDayCycleActive` 通过 `Level::setDayCycleActive` 修改状态并由服务端 `SetTimePacket` 同步。`getSpawnEntities`/`setSpawnEntities` 读取和修改 Level 当前运行期实体生成开关，该开关不持久化。`getNaturalMobSpawning`/`setNaturalMobSpawning` 读取和更新 `LevelData.spawnMobs`，setter 保存世界数据。`getHostileMobSpawning`/`setHostileMobSpawning` 读取与修改 `MobFactory::getSpawnEnemies()` 运行期 flag，不改变难度、不清除已有怪物，也不持久化。上述 setter 以及 `setSpawnPosition` 都是 server-only 并需要 `world.write`，before/after 会派发给所有已加载模组，任一模组取消即拒绝，20 个游戏 tick 超时默认拒绝。世界默认出生点持久化到 LevelData；已连接客户端不会立即收到 world-default spawn 更新，新连接通过 `StartGamePacket` 获得新点。出生点 x/z 范围为 ±30000000，y 为 -2048..2048。
 
 OOP 根对象使用 `mcpe.world(...)`、`mcpe.commands`、`mcpe.compute`、`mcpe.system`、`mcpe.registry`、`mcpe.storage`、`mcpe.render` 与 `mcpe.runtime` 创建或访问值句柄。World 包装提供默认游戏模式、ForceGameType、AdventureSettings 与显示名称读写，也提供 `getDayCycleActive/setDayCycleActive`、实体生成开关、`setDifficulty`、`setSpawnPosition`、方块/维度读取、`spawnParticle`、资源方块/物品粒子和服务端 `spawnExperienceOrb`，并复用相应的过程式 API 和 side/权限/event gate。Player 包装提供 `setXpTakeDelay` 与 `openContainerAt`，分别更新服务端经验拾取延迟和请求打开玩家当前维度的原生容器。`mcpe.Commands`、`mcpe.Compute`、`mcpe.System`、`mcpe.Render`、`mcpe.Storage` 和 `mcpe.Runtime` 是 OOP 构造器，与当前 Node 宿主对象相符。过程式 `Render`、`Storage`、`Runtime` 从 `@mcpe/api` 顶层导入或宿主全局对象使用，不挂在 `mcpe` 根对象同名属性上。OOP 代码优先使用已有小写实例入口，避免误把构造器当成过程式 API。
+
+World 句柄自动补入世界 ID。`seed`、`time`、`difficulty`、`spawnPosition`、`weather`、`dimensionInfo` 与 `blockProperties` 分别对应过程式世界 API 的 `getSeed`、`getTime`、`getDifficulty`、`getSpawnPosition`、`getWeather`、`getDimensionInfo` 与 `getBlockProperties`。函数表为每个 World 方法和每个 Compute 方法提供独立签名、执行侧、错误与示例，声明文件的中文 `@param` 包含可选参数和边界。Compute 继承 MathApi 的同一份逐参数契约，`vec3Normalize` 等几何运算同步返回，`multiply` 等数值运算返回 Promise。
+
+`Game.player.get(worldId, playerId?, options?)` 与 `Player.get(options?)` 返回玩家完整实体快照。省略、`null` 或空字符串玩家标识使用当前执行侧的本机玩家，本地集成服通过前端玩家唯一 ID 解析权威 ServerPlayer。`Runtime.currentPlayer()`、`World.player()` 和 `mcpe.player(worldId)` 创建的本机句柄可直接调用 `get()`。专用服务端没有本机玩家时返回 `null`，显式玩家缺失、已移除或 region 不可用也返回 `null`。客户端读取其他玩家以 `PLAYER_TARGET_NOT_LOCAL` 拒绝。
 
 `Storage.compareAndSet(key, expected, replacement)` 和 `mcpe.storage.compareAndSet(...)` 在单个 Storage worker 请求内读取、比较并提交一个键，需要 `storage.write`，允许 both。`expected: undefined` 匹配键缺失，`expected: null` 匹配已保存的 JSON null。`replacement: undefined` 删除键。返回 `{ applied, current: { found, value } }`，`found` 明确区分缺失与 null。对象按字段和值比较，对象字段顺序忽略，数组顺序保留，数字按 JSON 数值比较。比较失败返回实际现值，调用方可据此重新计算并重试。
 
@@ -1491,6 +1509,8 @@ https://taole-si.github.io/mcpe-api/
 `Game.entity.primeExplosion(worldId, entityId, dimensionId)` 与 OOP `Entity.primeExplosion(dimensionId)` 已接入 TNT、TNT矿车和 Creeper 原生点燃流程，支持这些原生基础类型的自定义实体。服务端需要 `world.write`，通过可取消的 `entity.explosion.prime.before/after` 门禁。等待期间自然倒计时和 Creeper AI膨胀允许继续，实例/组件、点燃代次、配置、维度或区块变化会拒绝。已点燃请求成功返回 changed=false，保留当前剩余时长。EntitySnapshot.explosion 与 current 报告实际引信/膨胀状态，Creeper 的 primed 表示强制点燃，AI膨胀与充能另有字段。过程式、OOP及事件各有独立中文示例。
 
 `Game.entity.extinguish(worldId, entityId, dimensionId)` 和 OOP `Entity.extinguish(dimensionId)` 已接入原生熄灭，支持活动 Entity 及玩家，需要服务端 `world.write`。可取消的 `entity.fire.extinguish.before` 保存燃烧状态，20 游戏 tick 超时拒绝。恢复时复核实例、维度、区块及独立火状态变更代次，普通或免火实体的合法自然倒计时允许继续，重新点燃、环境熄灭和载入重置会拒绝。成功清零原生火计时与同步燃烧标志，返回实际 `changed` 和 `current`。`EntitySnapshot.remainingFireTicks` 提供原始有符号计数，客户端副本只反映同步燃烧标志，精确剩余时间来自服务端快照。函数表为过程式、OOP 和事件分别提供示例。
+
+`Game.entity.bindLeashToFence(worldId, entityId, dimensionId, position)` 与 OOP 同名方法已接入原生围栏拴绳，支持可拴绳非玩家Mob从已有holder迁移并创建或复用knot。服务端需要world.write，通过entity.leash.fence.bind.before/after复核完整双向拴绳/骑乘关系、实体实例、维度、区块与围栏。原生knot查找、创建失败保留holder与旧Pos存档anchor恢复均已修复。创建knot后还会复核旧关系，真实创建后再拒绝时after报告createdKnot=true与knotEntityId，成功结果包含实际changed/current。原生距离牵引和过远断绳继续运行，函数表提供过程式、OOP和事件各自示例。
 
 ## 本地预览
 
