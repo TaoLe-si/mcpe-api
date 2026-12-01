@@ -1,0 +1,11 @@
+{
+  "name": "mcpe-api-reference",
+  "private": true,
+  "scripts": {
+    "check": "node tools/check_examples.cjs",
+    "check:site": "node tools/test_site_behavior.cjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}

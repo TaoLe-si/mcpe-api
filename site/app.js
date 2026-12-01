@@ -145,6 +145,23 @@ const clientOnlyApis = new Set([
   "Render.submitWorld",
   "mcpe.Render",
 ]);
+const signalAwareApis = new Set([
+  "Game.system.sleep",
+  "Game.command.register",
+  "mcpe.System",
+  "mcpe.System.sleep",
+  "mcpe.Commands",
+  "mcpe.Commands.register",
+  "mcpe.Events",
+]);
+const sideLabels = {
+  server: "仅服务端",
+  client: "客户端表面",
+  both: "两端",
+  manifest: "按清单限制",
+  mixed: "按方法限制",
+  inherited: "继承底层 API",
+};
 function executionSideFor(apiId) {
   if (serverOnlyApis.has(apiId)) return "server";
   if (clientOnlyApis.has(apiId)) return "client";
@@ -184,7 +201,11 @@ function entryStatusLabel(entry) {
   return "已接入契约";
 }
 function errorText(entry) {
-  if (entry.id.startsWith("events.") || entry.id === "Game.system.sleep")
+  if (
+    entry.id.startsWith("events.") ||
+    entry.id.startsWith("mcpe.Events.") ||
+    signalAwareApis.has(entry.id)
+  )
     return entry.errors;
   if (!entry.signature || !entry.signature.includes("options?"))
     return entry.errors;
@@ -194,6 +215,18 @@ function errorText(entry) {
   );
 }
 const apiEntries = [
+  {
+    id: "events.hostedLocalActions",
+    category: "events",
+    side: "server",
+    signature: "entity.interact.before/after; block.break.before/after; block.use.before/after",
+    description: "托管本地 GameMode 的实体交互、挖掘和点击方块在第一个原生副作用前进入门禁，与认证远程动作共用事件。source 标识 local 或 remote，本地挖掘 face 保留实际 0..5，远程为 -1。复核原玩家与目标实例、完整物品 NBT、热栏链接、原区块及权限后，调用原生 GameMode 结算。方块使用若继续进入普通或门床放置门禁，外层 use.after 等待真实放置及物品消耗，并在 place.after 后派发一次。",
+    returns: "before 可取消，after 报告实际 accepted 与可选 reason。",
+    thread: "游戏线程 -> Node before -> 游戏线程原生提交 -> Node after",
+    async: "异步 · server only",
+    errors: "20 游戏 tick 未决时拒绝。实例、完整物品、槽位、区块或权限变化拒绝旧动作。普通原生最大距离 12 格，mLongPickRange 为 1000 格，提交时重新核对当前模式上界。客户端预测沿原有执行路径。",
+    example: "events.before(\"block.break.before\", event => {\n  if (event.data.source === \"local\" && event.data.block.id === \"example:protected\") {\n    event.cancel(\"protected block\");\n  }\n});\nevents.after(\"block.break.after\", event => {\n  console.log(event.data.source, event.data.face, event.data.accepted, event.data.reason);\n});\nevents.after(\"block.use.after\", event => {\n  console.log(event.data.source, event.data.accepted);\n});",
+  },
   {
     id: "Game.entity.changeDimension",
     category: "game",
@@ -695,7 +728,7 @@ const apiEntries = [
     signature:
       "mcpe.runtime.currentWorld(options?): Promise<World | null>; mcpe.runtime.currentPlayer(options?): Promise<Player | null>; mcpe.world(worldId): World; mcpe.commands.execute/register(...); mcpe.compute.<MathApi methods>; mcpe.system.defer/sleep/now/monotonic/cpuCount/architecture; World.getDayCycleActive/setDayCycleActive/getSpawnEntities/setSpawnEntities/getNaturalMobSpawning/setNaturalMobSpawning/setDifficulty/setSpawnPosition",
     description:
-      "面向对象的值句柄 API。Runtime.currentWorld() 和 Runtime.currentPlayer() 根据 Runtime.connection() 异步创建当前连接世界及本地玩家句柄，无活动世界时返回 null。可传 RequestOptions，但普通宿主请求不会因 signal 或 timeoutMs 中断已入队操作。它们只绑定快照中的 worldId，不在 Node 层探测原生玩家指针，后续方法仍由宿主校验当前连接和本地玩家。World.seed() 返回 0.15.10 Level::getSeed 的数值副本，setTime() 复用 Game.world.setTime 路由，setWeather() 复用可取消的世界级 Game.world.setWeather 路由。方块读取与方块实体句柄必须显式指定 dimensionId，目前支持 overworld 和 nether。queryEntities() 和 spawnEntity() 复用 Game.entity.query/spawn，spawnEntity() 自动使用当前 World 的 worldId；实体查询当前支持类型、空间范围和数量限制，暂不支持标签过滤。weather() 和 dimensionInfo() 读取时要求维度标识；setWeather() 不接收维度标识，因为 MCPE 0.15.10 天气计时与广播是世界级。坐标会复制为冻结值，非法参数立即以 TypeError 拒绝。省略 world.player 的 playerId 或传入空字符串会绑定本地玩家；玩家状态写方法可用于该句柄，get/teleport 仍要求稳定玩家 ID，remove 始终由宿主拒绝。",
+      "面向对象的值句柄 API。Runtime.currentWorld() 和 Runtime.currentPlayer() 根据 Runtime.connection() 异步创建当前连接世界及本地玩家句柄，无活动世界时返回 null。可传 RequestOptions，但普通宿主请求不会因 signal 或 timeoutMs 中断已入队操作。它们只绑定快照中的 worldId，不在 Node 层探测原生玩家指针，后续方法仍由宿主校验当前连接和本地玩家。World.seed() 返回 0.15.10 Level::getSeed 的数值副本，setTime() 复用 Game.world.setTime 路由，setWeather() 复用可取消的世界级 Game.world.setWeather 路由。方块读取与方块实体句柄必须显式指定 dimensionId，支持 overworld、nether 和已创建的自定义维度。queryEntities() 和 spawnEntity() 复用 Game.entity.query/spawn，spawnEntity() 自动使用当前 World 的 worldId；实体查询当前支持类型、空间范围和数量限制，支持 all-of 标签筛选，标签先于数量限制应用。weather() 和 dimensionInfo() 读取时要求维度标识；setWeather() 不接收维度标识，因为 MCPE 0.15.10 天气计时与广播是世界级。坐标会复制为冻结值，非法参数立即以 TypeError 拒绝。省略 world.player 的 playerId 或传入空字符串会绑定本地玩家；玩家状态写方法可用于该句柄，get 与 teleport 可使用本机玩家句柄，remove 始终拒绝删除玩家。",
     returns: "World / Entity / Player / BlockEntity / Command handles",
     thread: "Node 线程 -> 宿主异步队列",
     async: "异步 · handle 同步创建",
@@ -1037,7 +1070,7 @@ const apiEntries = [
     category: "oop",
     side: "both",
     signature: "world.spawnEntity(request: Omit<SpawnEntityRequest, 'worldId'>, options?): Promise<EntityMutationResult>",
-    description: "通过 World 值句柄生成原版或已登记的自定义实体，worldId 来自当前句柄。request 可显式提供 dimensionId，省略时在门禁前固定当前本地玩家 region 的维度。rotation 设置初始俯仰与水平角，velocity 设置初始每 tick 位移，两者在 addEntity 前应用并进入首次生成包。复用 Game.entity.spawn 的 entity.spawn.before/after、区块与注册快照复核和实际生成结果。",
+    description: "通过 World 值句柄生成原版或已登记的自定义实体，worldId 来自当前句柄。request 可显式提供 dimensionId，省略时在门禁前固定当前本地玩家 region 的维度。rotation 设置初始俯仰与水平角，velocity 设置初始每 tick 位移，两者在 addEntity 前应用并进入首次生成包。复用 Game.entity.spawn 的 entity.spawn.before/after、区块与注册快照复核和实际生成结果。 tags 在创建后、addEntity 前应用，按集合合并重复项并持久化，客户端通过已协商 bit17 获取权威值。",
     returns: "Promise<EntityMutationResult>",
     thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
     async: "异步 · side both",
@@ -1068,11 +1101,11 @@ const apiEntries = [
       "mcpe.commands.execute(worldId: WorldId, command: string, options?: RequestOptions): Promise<CommandResult>; mcpe.commands.register(declaration: CommandDeclaration, handler: (context: CommandContext) => CommandResult | Promise<CommandResult>, options?: ListenerOptions): RegistrationHandle",
     description:
       "OOP 指令服务门面，复用 Game.command.execute/register。execute 在服务端游戏线程执行，需要 command.execute。register 需要 command.register 并返回本地注册句柄，ready 表示宿主注册结果，unregister() 幂等注销指令；回调异步返回 Node isolate。",
-    returns: "Promise<CommandResult> / CommandRegistration",
+    returns: "Promise<CommandResult> / RegistrationHandle",
     thread: "Node -> 服务端游戏线程或 command callback queue -> Node",
     async: "异步 · server only",
     errors:
-      "客户端调用返回 SERVER_ONLY_API。缺少 command.execute 或 command.register 时返回 PERMISSION_NOT_DECLARED。未连接世界、同名指令或注销状态错误分别返回 WORLD_NOT_CONNECTED、COMMAND_NAME_TAKEN、COMMAND_REGISTRATION_NOT_FOUND 或 COMMAND_REGISTRATION_STALE。普通请求入队后不支持通过 RequestOptions.signal/timeoutMs 中断。",
+      "客户端调用返回 SERVER_ONLY_API。缺少 command.execute 或 command.register 时返回 PERMISSION_NOT_DECLARED。未连接世界、同名指令或注销状态错误分别返回 WORLD_NOT_CONNECTED、COMMAND_NAME_TAKEN、COMMAND_REGISTRATION_NOT_FOUND 或 COMMAND_REGISTRATION_STALE。execute 的 RequestOptions 不取消已入队请求，register 的 ListenerOptions.signal 会触发句柄注销并取消待处理调用。",
     example:
       'const connection = await Runtime.connection();\nif (await Runtime.side() !== "server" || !connection.worldId) throw new Error("SERVER_ONLY_API");\nconst registration = mcpe.commands.register(\n  { name: "greet", usage: "s", description: "问候玩家" },\n  async context => ({ success: true, message: `你好，${context.args[0]}` })\n);\nawait registration.ready;\nconst command = await mcpe.commands.execute(connection.worldId, "greet Alex");\nconsole.log(command.success, registration.active);\nawait registration.unregister();',
   },
@@ -2375,12 +2408,13 @@ const apiEntries = [
   {
     "id": "mcpe.Registry",
     "category": "oop",
+    "side": "按方法限制",
     "status": "partial",
     "signature": "mcpe.registry.registerBlock(definition: BlockRegistryDefinition): Promise<RegistryResult>; registerItem(definition: ItemRegistryDefinition): Promise<RegistryResult>; registerEntity(definition: EntityRegistryDefinition): Promise<RegistryResult>; registerFluid(definition: FluidRegistryDefinition): Promise<RegistryResult>; registerEnchantment(definition: EnchantmentRegistryDefinition): Promise<RegistryResult>; registerEffect(definition: EffectRegistryDefinition): Promise<RegistryResult>; registerRecipe(definition: RecipeRegistryDefinition): Promise<RegistryResult>; registerParticle(definition: ParticleRegistryDefinition): Promise<RegistryResult>; registerSound(definition: SoundRegistryDefinition): Promise<RegistryResult>; registerLootTable(definition: LootTableRegistryDefinition): Promise<RegistryResult>; registerCustom(kind: string, definition: ExtensibleRegistryDefinition): Promise<RegistryResult>; get(kind: string, id: string): Promise<RegistryResult>; find(kind: string, id: string): Promise<RegistryResult>; list(kind?: string): Promise<RegistryListResult>; materializeCustom(kind: string): Promise<RegistryMaterializeResult>; getEnchantmentDefinition(resourceId): Promise<EnchantmentDefinitionSnapshot>; getEnchantmentCosts(resourceId, level): Promise<EnchantmentCostsSnapshot>",
     "description": "冻结的内容注册 facade。方法复用 Game.registry 路由并返回 RegistryResult，list 返回带 revision 和 entries 的 RegistryListResult。除专用内置类型外，可登记任意小写类型名及 JSON 定义。流体、附魔、效果、配方、粒子、声音和战利品表使用各自专用定义类型。配方支持 shaped/shapeless 3×3 与 smelting 并物化到原生配方表；流体注册物化动态/静态方块对及可选桶物品，客户端和服务端需加载一致定义；战利品表通过自定义方块的 loot.table 执行原生加权掉落，注册的声音由客户端活动资源包解析播放。其他尚无原生适配器的内容保留为线程安全注册表描述。",
     "returns": "Promise<RegistryResult> / Promise<RegistryListResult> / Promise<RegistryMaterializeResult>",
     "thread": "Node -> 宿主注册队列 -> Node",
-    "async": "异步 · server only",
+    "async": "异步 · 按方法限制",
     "errors": "专用类型分别需要对应的 registry 权限，attribute 需要 registry.attribute，其余自定义类型需要 registry.custom，读取需要 registry.read。所有写入定义都要求资源 ID 属于当前模组命名空间。未实现适配器的类型只保存 JSON 定义，客户端和服务端需运行兼容引擎并加载匹配定义。",
     "example": "const slab = await mcpe.registry.registerBlock({\n  id: \"example:slab\", name: \"半砖\", texture: \"example_slab_side\",\n  textures: { up: \"example_slab_top\", down: \"example_slab_bottom\" },\n  hardness: 2, explosionResistance: 6, loot: { table: \"example:slab_drops\" },\n  shape: { boxes: [{ min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 0.5, z: 1 } }], variants: [{ stateMask: 0x80, stateValue: 0x80, rotateYQuarterTurns: 1, scale: { x: 1, y: 0.8, z: 1 }, translation: { x: 0, y: 0.1, z: 0 } }] }\n});\nawait mcpe.registry.registerItem({ id: \"example:iron_plate\", name: \"铁板\", maxStackSize: 16 });\nconst recipe = await mcpe.registry.registerRecipe({ id: \"example:iron_plate_from_ingots\", name: \"铁板配方\", data: { type: \"shaped\", pattern: [\"II\", \"II\"], key: { I: \"minecraft:iron_ingot\" }, result: { id: \"example:iron_plate\", count: 1 } } });\nconst particle = await mcpe.registry.registerParticle({ id: \"example:spark\", name: \"火花\", data: { lifetimeTicks: 12 } });\nconst sound = await mcpe.registry.registerSound({ id: \"example:machine_hum\", name: \"机器运转\", data: { files: [\"sounds/example/machine_hum.ogg\"] } });\nconst loot = await mcpe.registry.registerLootTable({ id: \"example:slab_drops\", data: { pools: [{ rolls: 1, entries: [{ item: \"example:iron_plate\", weight: 1 }] }] } });\nconst customDefinition = await mcpe.registry.registerCustom(\"component\", { id: \"example:heat_sensor\", name: \"热量传感器\", data: { range: 12 } });\nconsole.log(slab.id, recipe.id, particle.id, sound.id, loot.id, customDefinition.id);"
   },
@@ -2677,7 +2711,7 @@ const apiEntries = [
   },
   {
     id: "Game.math.add",
-    category: "math",
+    category: "runtime",
     signature: "Game.math.add(...values: number[]): Promise<number>",
     description:
       "把数值计算排入 Compute worker。输入按值复制，结果回到当前模组的 Node isolate，worker 队列容量不设上限。",
@@ -2690,7 +2724,7 @@ const apiEntries = [
   },
   {
     id: "Game.math.subtract",
-    category: "math",
+    category: "runtime",
     signature: "Game.math.subtract(...values: number[]): Promise<number>",
     description:
       "把多个有限数值按从左到右的顺序相减，输入和结果都只在 Compute worker 间传递数值副本。",
@@ -3640,10 +3674,10 @@ const apiEntries = [
     id: "Game.player.getPosition",
     category: "game",
     signature:
-      "Game.player.getPosition(worldId: WorldId, playerId?: PlayerId, options?: RequestOptions): Promise<Vec3>",
+      "Game.player.getPosition(worldId: WorldId, playerId?: PlayerId, options?: RequestOptions): Promise<PlayerPositionSnapshot>",
     description:
       "读取指定玩家或本地玩家的位置，返回独立的数值对象。省略 playerId 或传入空字符串时由游戏线程选择 Level::getLocalPlayer()。",
-    returns: "Promise<Vec3>",
+    returns: "Promise<PlayerPositionSnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
     errors:
@@ -4568,6 +4602,7 @@ const apiEntries = [
     returns: "Promise<PlayerEnchantmentsMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
+    errors: "需要 world.write。槽位必须为 0..44，越界返回 INVENTORY_SLOT_OUT_OF_RANGE，空槽返回 ITEM_NOT_FOUND，附魔结构非法返回 ENCHANTMENT_LIST_INVALID 或 ENCHANTMENT_ENTRY_INVALID。未注册、重复、等级越界、不适用或冲突分别返回 ENCHANT_NOT_FOUND、ENCHANT_DUPLICATE_ID、ENCHANT_LEVEL_OUT_OF_RANGE、ENCHANT_NOT_APPLICABLE 或 ENCHANT_INCOMPATIBLE。门禁等待期间物品 NBT 或玩家实例变化返回 EVENT_GATE_STATE_CHANGED 或 PLAYER_TARGET_CHANGED。客户端指定其他玩家返回 PLAYER_TARGET_NOT_LOCAL，服务端同步不可用返回 PLAYER_INVENTORY_SYNC_UNAVAILABLE。",
     example:
       '// 需要 world.read 和 world.write；仅对实际持有的耐久物品设置原版耐久附魔。\nconst player = await mcpe.runtime.currentPlayer();\nif (!player) throw new Error("PLAYER_NOT_FOUND");\nconst inventory = await player.getInventory();\nconst slot = inventory.slots.find(entry => entry.id === "minecraft:diamond_sword");\nif (slot) {\n  const result = await Game.player.setEnchantments(player.worldId, player.id, slot.slot, [\n    { id: "minecraft:unbreaking", level: 3 }\n  ]);\n  console.log(result.slot, result.current?.item.id, result.current?.enchantments);\n}',
   },
@@ -4825,7 +4860,7 @@ const apiEntries = [
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.read。维度字段类型或格式错误返回 INVALID_DIMENSION_ID，未知或尚未创建维度返回 DIMENSION_NOT_FOUND。非空 tags 返回 FILTER_UNSUPPORTED: tags，非法筛选条件分别返回 INVALID_QUERY_TYPE、INVALID_QUERY_RANGE 或 INVALID_QUERY_LIMIT。limit 默认为 64，合法整数 1..256，结果数量超过 limit 时返回 QUERY_LIMIT_EXCEEDED。未知原生实体类型返回 ENTITY_NOT_FOUND。",
+      "需要 world.read。维度字段类型或格式错误返回 INVALID_DIMENSION_ID，未知或尚未创建维度返回 DIMENSION_NOT_FOUND。tags 使用 all-of 集合筛选，参数非法返回 INVALID_ENTITY_TAGS 或 INVALID_ENTITY_TAG，客户端未协商或副本未同步返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED 或 ENTITY_TAGS_NOT_AVAILABLE。非法筛选条件分别返回 INVALID_QUERY_TYPE、INVALID_QUERY_RANGE 或 INVALID_QUERY_LIMIT。limit 默认为 64，合法整数 1..256，结果数量超过 limit 时返回 QUERY_LIMIT_EXCEEDED。未知原生实体类型返回 ENTITY_NOT_FOUND。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst players = await Game.entity.query(connection.worldId, {\n  dimensionId: "example:highlands",\n  type: "minecraft:player",\n  within: { center: { x: 8, y: 64, z: 8 }, radius: 32 },\n  limit: 32\n});\nfor (const player of players) console.log(player.id, player.dimensionId, player.position);',
   },
@@ -4839,7 +4874,7 @@ const apiEntries = [
     thread: "Node → 游戏线程 → Node",
     async: "异步 · side both",
     permission: "world.read",
-    errors: "需要 world.read。filter 必须是对象，dimensionId 必须是非空字符串且指向已创建维度。复用原生类型/空间检查和 limit 默认 64、整数 1..256 及 QUERY_LIMIT_EXCEEDED 规则，非空 tags 尚未支持。",
+    errors: "需要 world.read。filter 必须是对象，dimensionId 必须是非空字符串且指向已创建维度。复用原生类型/空间检查和 limit 默认 64、整数 1..256 及 QUERY_LIMIT_EXCEEDED 规则，tags 使用 all-of 集合筛选，客户端未知标签状态时明确拒绝。",
     example: 'const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error("WORLD_NOT_CONNECTED");\nconst entities = await world.queryEntities({\n  dimensionId: "example:highlands",\n  type: "example:guard",\n  within: { center: { x: 8, y: 64, z: 8 }, radius: 32 },\n  limit: 16\n});\nfor (const entity of entities) console.log(entity.id, entity.type, entity.dimensionId);',
   },
   {
@@ -4878,7 +4913,7 @@ const apiEntries = [
     signature:
       "Game.entity.spawn(request: SpawnEntityRequest, options?: RequestOptions): Promise<EntityMutationResult>",
     description:
-      "在目标已加载可写区块生成原版或已登记命名空间实体，经过 entity.spawn.before/after。dimensionId 可显式指定已创建的内建或自定义维度，省略时在启动门禁前保存当前本地玩家 region 的维度。恢复时复核世界代数、目标维度、区块实例和完整自定义注册记录，再原生构造与 addEntity。可选 rotation 使用 x 俯仰 -90..90 度、y 水平角度、z=0，水平角归一到 [-180,180)。可选 velocity 为每游戏 tick 位移向量，每轴 -10..10，省略时保留原生构造初速度。这些值进入不可变 before 载荷，在 addEntity 前应用并由首次生成包同步。成功保留 entityId、worldId、tick、accepted、revision，并提供 executedOn、authoritative 与 gated。客户端结果表示当前 Level 的实际执行。",
+      "在目标已加载可写区块生成原版或已登记命名空间实体，经过 entity.spawn.before/after。dimensionId 可显式指定已创建的内建或自定义维度，省略时在启动门禁前保存当前本地玩家 region 的维度。恢复时复核世界代数、目标维度、区块实例和完整自定义注册记录，再原生构造与 addEntity。可选 rotation 使用 x 俯仰 -90..90 度、y 水平角度、z=0，水平角归一到 [-180,180)。可选 velocity 为每游戏 tick 位移向量，每轴 -10..10，省略时保留原生构造初速度。这些值进入不可变 before 载荷，在 addEntity 前应用并由首次生成包同步。成功保留 entityId、worldId、tick、accepted、revision，并提供 executedOn、authoritative 与 gated。客户端结果表示当前 Level 的实际执行。 tags 在创建后、addEntity 前应用，按集合合并重复项并持久化，客户端通过已协商 bit17 获取权威值。",
     returns: "Promise<EntityMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
@@ -5330,20 +5365,6 @@ const apiEntries = [
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst handle = Game.command.register(\n  { name: "hello", description: "显示问候", usage: "s|n" },\n  async context => ({ success: true, message: `Hello ${context.args[0] || context.playerId || "console"}` })\n);\nawait handle.ready;\nconsole.log(handle.id, handle.name, handle.active);\nawait handle.unregister();',
   },
   {
-    id: "Game.command.unregister",
-    category: "commands",
-    signature: "RegistrationHandle.unregister(): Promise<void>",
-    description:
-      "注销 Game.command.register() 返回的命令句柄。Node 侧先停用 callback 并结束正在等待的调用，再经宿主 Game.command.unregister route 注销注册；重复调用复用同一 Promise。",
-    returns: "Promise<void>",
-    thread: "Node -> 游戏队列 -> Node",
-    async: "异步 · server only",
-    errors:
-      "必须使用当前模组获得的 RegistrationHandle。需要 command.register。宿主 registrationId 不存在或已过期时返回 COMMAND_REGISTRATION_NOT_FOUND 或 COMMAND_REGISTRATION_STALE；模组卸载时句柄失效。",
-    example:
-      'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst handle = Game.command.register({ name: "temporary", description: "临时指令" }, async () => ({ success: true }));\nawait handle.ready;\nawait handle.unregister();\nconsole.log(handle.active); // false',
-  },
-  {
     id: "Game.blockEntity.get",
     category: "game",
     signature:
@@ -5412,7 +5433,7 @@ const apiEntries = [
     signature:
       "Game.registry.registerBlock(definition: BlockRegistryDefinition): Promise<RegistryResult>",
     description:
-      "在服务端注册自定义方块定义。id 必须使用当前模组命名空间。texture 是 terrain atlas 中的全表面兜底纹理，BlockRegistryDefinition.textures 可用 up、down、north、south、west、east 覆写方块各面；每个 Box 也可通过 textures 设置逐盒面纹理。逐盒纹理只对最终 visualBoxes 生效，未指定的面先回退到方块级 textures，再回退到 texture。shape.boxes 省略 visualBoxes 时作为默认视觉几何；显式 visualBoxes 替换 boxes 的视觉几何，其列表中的每个 Box 单独决定贴图。material 选择一个已注册的原版材质类别，会沿用其可燃、可替换、液体、移动阻挡、透明度、破坏和工具语义，any 不允许；材质本身不会选择渲染层、碰撞或遮挡形状。lightEmission 为 0..1 强度，按引擎规则换算为独立的 0..15 发光级别；lightBlock 为显式 0..15 阻光级别，省略时从遮挡盒派生，显式值覆盖派生结果。friction 必须是大于 0 的有限值。gravity 可选且须是有限非负数、转 float 后仍有限，省略为 1；它只影响破坏 TerrainParticle 每 tick 执行 vy -= gravity * 0.04，不影响世界掉落方块或实体物理。thickness 可选且必须为有限非负值、转 float 后仍有限，省略为 0；它用于实体 collisionThickness 与阴影高度，且大于 0 时原版 water-blocking 判断为 false，不改变 shape box。renderLayer 是 0..8 的原始渲染层槽位索引。brightnessGamma 可选，必须为有限非负数，省略时保留基础 Block 的 1.0；它以 pow(shade, gamma) 调整世界平面着色和 AO，gamma=0 时这些 shade 项全亮。seasonTinted 默认 false；设为 true 必须显式指定 renderLayer 6 或 7，并启用现有季节材质/tint 路径。textureIsotropic 可设 true 为所有面启用，也可传六面布尔对象；仅对世界方块表面做按位置和面的确定性 UV 旋转，不影响 GUI 图标。canBuildOver 默认 false，设为 true 会影响原版方块放置与替换判断。waterBlocking 省略时沿用原版 thickness/material 规则，显式布尔值覆盖最终水/熔岩流动阻挡判定，不改变形状或渲染。pathable 省略时沿用材质 blocksMotion 规则，显式布尔值只覆盖寻路判定；true 可能让寻路规划穿过仍有碰撞的方块。waterSpreadDropsResources 默认 true；设为 false 时水流/水桶替换目标方块前不调用资源掉落，熔岩流动特殊分支不变。comparatorSignal 可声明 0..15 整数模拟输入，显式 0 也表示信号源；省略则不提供信号源。它仅供比较器读取，不直接输出红石电源，也不创建方块实体或容器。redstoneAttachable 默认 true；false 会影响按钮侧面支撑与红石火把侧面放置，顶部支撑独立判断。obstructsChests 省略时沿用 isSolid()；显式布尔值只控制材质通过 isSolidBlocking() 预检查后的上方箱子开箱阻挡，不改一般 solidity、碰撞或渲染。canSlide 默认 false；设为 true 后，HeavyBlock 列扫描/下落逻辑可将此方块视为可滑动目标，但普通自定义 Block 不会因此自行下落。soundProfile 选择已有原版音效预设；也可以用 sound 定义四种自定义音效事件名、音量和音调，但二者不能同时指定。sound 中的事件名必须是声音定义已有的完整事件 ID，宿主不会自动增加 step./dig. 前缀。volume 是原版音量基值，各播放路径还会缩放；需要静音时使用 soundProfile: silent。creativeCategory 选择已有的创造模式分类。mapColor 可自定义地图颜色，省略时沿用材质默认颜色。tintColor 是固定 RGBA 表面乘数，缺省为白色，影响世界方块面、三角顶点颜色、GUI 图标、手持方块和掉落物渲染；它不是 JS 回调，且与 mapColor 相互独立。collisionBoxes、selectionBoxes、visualBoxes、occlusionBoxes 分别控制碰撞、选取、绘制和遮挡。triangles 会在 visualBoxes 之外附加视觉三角面，每项恰有三个顶点，position 和 uv 各分量为有限 0..1 数值；绕序叉乘确定平面法线，位置不能共线。vertex.normal 可选地指定自定义顶点法线，每分量为有限 -1..1 数值且不能是零向量，宿主会归一化；省略时使用平面法线。法线按顶点插值并用于逐点方向光照。doubleSided 默认 false，true 时绘制两面并反转显式或默认法线。每个 vertex 可用 color 指定 RGBA，省略时为白色；颜色通道乘以方块整体颜色及面向光照，alpha 参与顶点混合，GPU 在三角面内插值。triangle.texture 省略时只回退到方块级 texture。三角面不改变碰撞、选取或遮挡，mesh-only 方块应设置 visualBoxes: []。shape.variants 使用必填的 stateMask/stateValue 按 aux 选择变体，stateMask/stateValue 是 0..255 整数且 stateValue 不能设置掩码外的位。变体按 Y、X、Z 顺序旋转，再绕方块中心缩放（scale 各轴为 (0,4]，省略为 1），最后平移（translation 各轴为 -1..1，省略为 0）；变换可使局部几何超出 0..1。匹配项按 stateMask 置位数量最多优先，同等数量按声明顺序选择首项。面级遮挡与完整不透明渲染判定使用当前 aux 变换后的 occlusionBoxes。全局静态 mSolid/mLightBlock、依赖静态 solidity 的 AO 路径和 SolidBlocking/顶底支撑标记仍由基础 shape 派生。未匹配时使用基础 shape。每个盒子是方块局部坐标中的轴对齐盒，坐标须在 0..1 且 min 每轴严格小于 max。客户端与服务端必须运行兼容版本的模组引擎并加载一致定义。 placement 可按输入 aux、点击面、yaw4、轴向和点击高度确定性组合放置数据。 loot 可声明内联掉落或加权掉落表及 Silk Touch 掉落。ticks 启用原版随机刻或放置后计划刻，并通过 block.tick 异步通知。",
+      "在服务端注册自定义方块定义。id 必须使用当前模组命名空间。texture 是 terrain atlas 中的全表面兜底纹理，BlockRegistryDefinition.textures 可用 up、down、north、south、west、east 覆写方块各面；每个 Box 也可通过 textures 设置逐盒面纹理。逐盒纹理只对最终 visualBoxes 生效，未指定的面先回退到方块级 textures，再回退到 texture。shape.boxes 省略 visualBoxes 时作为默认视觉几何；显式 visualBoxes 替换 boxes 的视觉几何，其列表中的每个 Box 单独决定贴图。material 选择一个已注册的原版材质类别，会沿用其可燃、可替换、液体、移动阻挡、透明度、破坏和工具语义，any 不允许；材质本身不会选择渲染层、碰撞或遮挡形状。lightEmission 为 0..1 强度，按引擎规则换算为独立的 0..15 发光级别；lightBlock 为显式 0..15 阻光级别，省略时从遮挡盒派生，显式值覆盖派生结果。friction 必须是大于 0 的有限值。gravity 可选且须是有限非负数、转 float 后仍有限，省略为 1；它只影响破坏 TerrainParticle 每 tick 执行 vy -= gravity * 0.04，不影响世界掉落方块或实体物理。thickness 可选且必须为有限非负值、转 float 后仍有限，省略为 0；它用于实体 collisionThickness 与阴影高度，且大于 0 时原版 water-blocking 判断为 false，不改变 shape box。renderLayer 是 0..8 的原始渲染层槽位索引。brightnessGamma 可选，必须为有限非负数，省略时保留基础 Block 的 1.0；它以 pow(shade, gamma) 调整世界平面着色和 AO，gamma=0 时这些 shade 项全亮。seasonTinted 默认 false；设为 true 必须显式指定 renderLayer 6 或 7，并启用现有季节材质/tint 路径。textureIsotropic 可设 true 为所有面启用，也可传六面布尔对象；仅对世界方块表面做按位置和面的确定性 UV 旋转，不影响 GUI 图标。canBuildOver 默认 false，设为 true 会影响原版方块放置与替换判断。waterBlocking 省略时沿用原版 thickness/material 规则，显式布尔值覆盖最终水/熔岩流动阻挡判定，不改变形状或渲染。pathable 省略时沿用材质 blocksMotion 规则，显式布尔值只覆盖寻路判定；true 可能让寻路规划穿过仍有碰撞的方块。waterSpreadDropsResources 默认 true；设为 false 时水流/水桶替换目标方块前不调用资源掉落，熔岩流动特殊分支不变。comparatorSignal 可声明 0..15 整数模拟输入，显式 0 也表示信号源；省略则不提供信号源。它仅供比较器读取，不直接输出红石电源，也不创建方块实体或容器。redstoneAttachable 默认 true；false 会影响按钮侧面支撑与红石火把侧面放置，顶部支撑独立判断。obstructsChests 省略时沿用 isSolid()；显式布尔值只控制材质通过 isSolidBlocking() 预检查后的上方箱子开箱阻挡，不改一般 solidity、碰撞或渲染。canSlide 默认 false；设为 true 后，HeavyBlock 列扫描/下落逻辑可将此方块视为可滑动目标，但普通自定义 Block 不会因此自行下落。soundProfile 选择已有原版音效预设；也可以用 sound 定义四种自定义音效事件名、音量和音调，但二者不能同时指定。sound 中的事件名必须是声音定义已有的完整事件 ID，宿主不会自动增加 step./dig. 前缀。volume 是原版音量基值，各播放路径还会缩放；需要静音时使用 soundProfile: silent。creativeCategory 选择已有的创造模式分类。mapColor 可自定义地图颜色，省略时沿用材质默认颜色。tintColor 是固定 RGBA 表面乘数，缺省为白色，影响世界方块面、三角顶点颜色、GUI 图标、手持方块和掉落物渲染；它不是 JS 回调，且与 mapColor 相互独立。collisionBoxes、selectionBoxes、visualBoxes、occlusionBoxes 分别控制碰撞、选取、绘制和遮挡。triangles 会在 visualBoxes 之外附加视觉三角面，每项恰有三个顶点，position 和 uv 各分量为有限 0..1 数值；绕序叉乘确定平面法线，位置不能共线。vertex.normal 可选地指定自定义顶点法线，每分量为有限 -1..1 数值且不能是零向量，宿主会归一化；省略时使用平面法线。法线按顶点插值并用于逐点方向光照。doubleSided 默认 false，true 时绘制两面并反转显式或默认法线。每个 vertex 可用 color 指定 RGBA，省略时为白色；颜色通道乘以方块整体颜色及面向光照，alpha 参与顶点混合，GPU 在三角面内插值。triangle.texture 省略时只回退到方块级 texture。三角面不改变碰撞、选取或遮挡，mesh-only 方块应设置 visualBoxes: []。shape.variants 使用必填的 stateMask/stateValue 按 aux 选择变体，stateMask/stateValue 是 0..255 整数且 stateValue 不能设置掩码外的位。变体按 Y、X、Z 顺序旋转，再绕方块中心缩放（scale 各轴为 (0,4]，省略为 1），最后平移（translation 各轴为 -1..1，省略为 0）；变换可使局部几何超出 0..1。匹配项按 stateMask 置位数量最多优先，同等数量按声明顺序选择首项。面级遮挡与完整不透明渲染判定使用当前 aux 变换后的 occlusionBoxes。上下文 solid blocking、顶底支撑与整格遮挡使用当前 aux 的变换后盒子并集，覆盖判定限定为当前单位方块。全局静态 mSolid/mLightBlock、BlockType 属性与依赖静态 solidity 的 AO 路径仍由基础 shape 派生。未匹配时使用基础 shape。每个盒子是方块局部坐标中的轴对齐盒，坐标须在 0..1 且 min 每轴严格小于 max。客户端与服务端必须运行兼容版本的模组引擎并加载一致定义。 placement 可按输入 aux、点击面、yaw4、轴向和点击高度确定性组合放置数据。 loot 可声明内联掉落或加权掉落表及 Silk Touch 掉落。ticks 启用原版随机刻或放置后计划刻，并通过 block.tick 异步通知。",
     returns: "Promise<RegistryResult>",
     thread: "内容注册线程 -> Node",
     async: "异步 · server 注册，client/server 需兼容引擎 · 部分接入",
@@ -5459,7 +5480,7 @@ const apiEntries = [
     signature:
       "Game.registry.registerFluid(definition: FluidRegistryDefinition): Promise<RegistryResult>",
     description:
-      "在服务端注册命名空间流体。data.materialProfile 必须为 water 或 lava，textures 必须包含 flowing/still，flow 可配置 tickDelay 1..32767、dropOff 1..8、infiniteSources 和 solidifiesWater。资源加载阶段会在 BlockGraphics/Item 初始化前创建独立 fluid identity 的 <id>.flowing 与 <id> 方块 pair 及对应 BlockItem，并启用原版 Water/Lava profile 的流动逻辑。可选 data.bucket 声明额外命名空间桶物品，支持自定义图标和名称；玩家与发射器可拾取 aux=0 源流体并用桶放置。桶 ID 默认 `<fluidId>.bucket`，必须属于当前模组命名空间且不与其他物品、方块或流体冲突；桶物品最大堆叠数为 1，aux 为 0。",
+      "在服务端注册命名空间流体。data.materialProfile 必须为 water 或 lava，textures 必须包含 flowing/still，flow 可配置 tickDelay 1..32767、dropOff 1..8、infiniteSources 和 solidifiesWater。资源加载阶段会在 BlockGraphics/Item 初始化前创建独立 fluid identity 的 <id>.flowing 与 <id> 方块 pair 及对应 BlockItem，并启用原版 Water/Lava profile 的流动逻辑。同一流体的 flowing/still 共享身份，流向、液面高度和邻接面按该身份计算，不会混入相同 profile 的其他流体。可选 data.bucket 声明额外命名空间桶物品，支持自定义图标和名称；玩家与发射器可拾取 aux=0 源流体并用桶放置。桶 ID 默认 `<fluidId>.bucket`，必须属于当前模组命名空间且不与其他物品、方块或流体冲突；桶物品最大堆叠数为 1，aux 为 0。",
     returns: "Promise<RegistryResult>",
     thread: "Node -> 线程安全注册表 -> Node",
     async: "异步 · server 注册 · 部分接入",
@@ -6083,8 +6104,7 @@ const apiEntries = [
     returns: "Promise<void>",
     thread: "Node 线程",
     async: "异步 · side both",
-    errors:
-      "signal 中止时以 ABORTED 拒绝。等待时长结束时 resolve。RequestOptions.timeoutMs 当前不生效。",
+    errors: "signal 中止时以 signal.reason 的文本拒绝，原因缺失时为 ABORTED。等待时长结束时 resolve，RequestOptions.timeoutMs 当前不生效。",
     example: 'await Game.system.sleep(250);\nconsole.log("继续执行");',
   },
   {
@@ -6800,12 +6820,12 @@ apiEntries.push(
     category: "game",
     side: "both",
     signature: "Game.world.isTopSolidBlocking(worldId: WorldId, dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<boolean>",
-    description: "调用 BlockSource::isTopSolidBlocking，识别 stairs、slab、fence、snow 与自定义 geometry 的顶部支撑语义。",
+    description: "调用 BlockSource::isTopSolidBlocking，识别 stairs、slab、fence、snow 与自定义 geometry 的顶部支撑语义。自定义方块使用当前位置 aux 变换后的碰撞盒并集，必须完整覆盖单位方块顶面。",
     returns: "Promise<boolean>",
     thread: "Node -> 游戏队列 -> Node",
     async: "异步 · both · world.read",
     errors: "需要 world.read。目标区块必须已加载。",
-    example: 'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst supportsBlock = await Game.world.isTopSolidBlocking(connection.worldId, "overworld", { x: 8, y: 64, z: 8 });\nconsole.log(supportsBlock);'
+    example: 'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst position = { x: 8, y: 64, z: 8 };\nconst supportsBlock = await Game.world.isTopSolidBlocking(connection.worldId, "overworld", position);\nconst geometry = await Game.world.getBlockGeometry(connection.worldId, "overworld", position);\nconsole.log(geometry.aux, geometry.collisionBoxes, supportsBlock);\n// 支撑按当前 aux 变体计算，缩小或移开的完整立方体可返回 false。'
   },
   {
     id: "Game.world.isPositionUnderLiquid",
@@ -7889,12 +7909,12 @@ apiEntries.push(
     side: "both",
     status: "implemented",
     signature: "world.isTopSolidBlocking(dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<boolean>",
-    description: "调用 BlockSource::isTopSolidBlocking，识别 stairs、slab、fence、snow 与自定义 geometry 的顶部支撑语义。",
+    description: "调用 BlockSource::isTopSolidBlocking，识别 stairs、slab、fence、snow 与自定义 geometry 的顶部支撑语义。自定义方块使用当前位置 aux 变换后的碰撞盒并集，必须完整覆盖单位方块顶面。",
     returns: "Promise<boolean>",
     thread: "Node -> 游戏队列 -> Node",
     async: "异步 · both · world.read",
     errors: "需要 world.read。目标区块必须已加载。",
-    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst supportsBlock = await world.isTopSolidBlocking(\"overworld\", { x: 8, y: 64, z: 8 });\nconsole.log(supportsBlock);"
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst position = { x: 8, y: 64, z: 8 };\nconst supportsBlock = await world.isTopSolidBlocking(\"overworld\", position);\nconst geometry = await world.getBlockGeometry(\"overworld\", position);\nconsole.log(geometry.aux, geometry.collisionBoxes, supportsBlock);\n// 支撑按当前 aux 变体计算，缩小或移开的完整立方体可返回 false。"
   },
   {
     id: "mcpe.World.checkIsTopRainBlockPos",
@@ -9051,7 +9071,7 @@ apiEntries.push(
     returns: "Promise<void>",
     thread: "Node 线程",
     async: "异步 · side both",
-    errors: "signal 中止时以 ABORTED 拒绝。等待时长结束时 resolve。RequestOptions.timeoutMs 当前不生效。",
+    errors: "signal 中止时以 signal.reason 的文本拒绝，原因缺失时为 ABORTED。等待时长结束时 resolve，RequestOptions.timeoutMs 当前不生效。",
     example: "const controller = new AbortController();\nconst waiting = mcpe.system.sleep(1000, { signal: controller.signal });\ncontroller.abort();\ntry {\n  await waiting;\n} catch (error) {\n  console.log(error instanceof Error ? error.message : String(error));\n}"
   },
   {
@@ -9363,6 +9383,178 @@ apiEntries.push(
   }
 );
 
+apiEntries.push(
+  {
+    id: "Game.entity.getTags",
+    category: "game",
+    side: "both",
+    status: "implemented",
+    signature: "Game.entity.getTags(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<readonly string[]>",
+    description: "读取实体完整标签集合的稳定排序值副本，支持普通实体、自定义实体与Player。通过原生Tags字符串列表持久化，客户端只返回bit17权威同步确认后的值。",
+    returns: "Promise<readonly string[]>",
+    thread: "Node -> 游戏线程 -> Node",
+    async: "异步 · both",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:cow\", limit: 1 });\nif (!subject) throw new Error(\"ENTITY_NOT_FOUND\");\nconst tags = await Game.entity.getTags(world.id, subject.id, subject.dimensionId);\nconsole.log(tags);"
+  },
+  {
+    id: "mcpe.Entity.getTags",
+    category: "oop",
+    side: "both",
+    status: "implemented",
+    signature: "entity.getTags(dimensionId: DimensionId, options?: RequestOptions): Promise<readonly string[]>",
+    description: "读取实体完整标签集合的稳定排序值副本，支持普通实体、自定义实体与Player。通过原生Tags字符串列表持久化，客户端只返回bit17权威同步确认后的值。",
+    returns: "Promise<readonly string[]>",
+    thread: "Node -> 游戏线程 -> Node",
+    async: "异步 · both",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:cow\", limit: 1 });\nif (!subject) throw new Error(\"ENTITY_NOT_FOUND\");\nconst entity = world.entity(subject.id);\nconsole.log(await entity.getTags(subject.dimensionId));"
+  },
+  {
+    id: "mcpe.Player.getTags",
+    category: "oop",
+    side: "both",
+    status: "implemented",
+    signature: "player.getTags(dimensionId: DimensionId, options?: RequestOptions): Promise<readonly string[]>",
+    description: "读取实体完整标签集合的稳定排序值副本，支持普通实体、自定义实体与Player。通过原生Tags字符串列表持久化，客户端只返回bit17权威同步确认后的值。 Player继承Entity标签方法，须先取得实际玩家ID创建稳定句柄。",
+    returns: "Promise<readonly string[]>",
+    thread: "Node -> 游戏线程 -> Node",
+    async: "异步 · both",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst current = await mcpe.runtime.currentPlayer();\nconst subject = current && await current.get();\nif (!subject) throw new Error(\"PLAYER_NOT_FOUND\");\nconst player = world.player(subject.id);\nconsole.log(await player.getTags(subject.dimensionId));"
+  },
+  {
+    id: "Game.entity.hasTag",
+    category: "game",
+    side: "both",
+    status: "implemented",
+    signature: "Game.entity.hasTag(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<boolean>",
+    description: "按完整、区分大小写的标签文本判断是否存在。查询不修改集合，无标签时返回false，标签不可用时明确拒绝。推荐模组使用命名空间前缀。",
+    returns: "Promise<boolean>",
+    thread: "Node -> 游戏线程 -> Node",
+    async: "异步 · both",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:cow\", limit: 1 });\nif (!subject) throw new Error(\"ENTITY_NOT_FOUND\");\nconst tagged = await Game.entity.hasTag(world.id, subject.id, subject.dimensionId, \"example:guard\");\nconsole.log(tagged);"
+  },
+  {
+    id: "mcpe.Entity.hasTag",
+    category: "oop",
+    side: "both",
+    status: "implemented",
+    signature: "entity.hasTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<boolean>",
+    description: "按完整、区分大小写的标签文本判断是否存在。查询不修改集合，无标签时返回false，标签不可用时明确拒绝。推荐模组使用命名空间前缀。",
+    returns: "Promise<boolean>",
+    thread: "Node -> 游戏线程 -> Node",
+    async: "异步 · both",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:cow\", limit: 1 });\nif (!subject) throw new Error(\"ENTITY_NOT_FOUND\");\nconst entity = world.entity(subject.id);\nconsole.log(await entity.hasTag(subject.dimensionId, \"example:guard\"));"
+  },
+  {
+    id: "mcpe.Player.hasTag",
+    category: "oop",
+    side: "both",
+    status: "implemented",
+    signature: "player.hasTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<boolean>",
+    description: "按完整、区分大小写的标签文本判断是否存在。查询不修改集合，无标签时返回false，标签不可用时明确拒绝。推荐模组使用命名空间前缀。 Player继承Entity标签方法，须先取得实际玩家ID创建稳定句柄。",
+    returns: "Promise<boolean>",
+    thread: "Node -> 游戏线程 -> Node",
+    async: "异步 · both",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst current = await mcpe.runtime.currentPlayer();\nconst subject = current && await current.get();\nif (!subject) throw new Error(\"PLAYER_NOT_FOUND\");\nconst player = world.player(subject.id);\nconsole.log(await player.hasTag(subject.dimensionId, \"example:guard\"));"
+  },
+  {
+    id: "Game.entity.addTag",
+    category: "game",
+    side: "server",
+    status: "implemented",
+    signature: "Game.entity.addTag(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>",
+    description: "通过可取消before/after向实体添加持久标签。重复添加成功返回changed=false，current始终为提交后的完整排序集合。成功后标记实体存档脏并通过packet74同步相关客户端，未协商客户端保持未知。",
+    returns: "Promise<EntityTagMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:cow\", limit: 1 });\nif (!subject) throw new Error(\"ENTITY_NOT_FOUND\");\nconst result = await Game.entity.addTag(world.id, subject.id, subject.dimensionId, \"example:guard\");\nconsole.log(result.changed, result.current);"
+  },
+  {
+    id: "mcpe.Entity.addTag",
+    category: "oop",
+    side: "server",
+    status: "implemented",
+    signature: "entity.addTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>",
+    description: "通过可取消before/after向实体添加持久标签。重复添加成功返回changed=false，current始终为提交后的完整排序集合。成功后标记实体存档脏并通过packet74同步相关客户端，未协商客户端保持未知。",
+    returns: "Promise<EntityTagMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:cow\", limit: 1 });\nif (!subject) throw new Error(\"ENTITY_NOT_FOUND\");\nconst entity = world.entity(subject.id);\nconst result = await entity.addTag(subject.dimensionId, \"example:guard\");\nconsole.log(result.changed, result.current);"
+  },
+  {
+    id: "mcpe.Player.addTag",
+    category: "oop",
+    side: "server",
+    status: "implemented",
+    signature: "player.addTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>",
+    description: "通过可取消before/after向实体添加持久标签。重复添加成功返回changed=false，current始终为提交后的完整排序集合。成功后标记实体存档脏并通过packet74同步相关客户端，未协商客户端保持未知。 Player继承Entity标签方法，须先取得实际玩家ID创建稳定句柄。",
+    returns: "Promise<EntityTagMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst current = await mcpe.runtime.currentPlayer();\nconst subject = current && await current.get();\nif (!subject) throw new Error(\"PLAYER_NOT_FOUND\");\nconst player = world.player(subject.id);\nconst result = await player.addTag(subject.dimensionId, \"example:guard\");\nconsole.log(result.changed, result.current);"
+  },
+  {
+    id: "Game.entity.removeTag",
+    category: "game",
+    side: "server",
+    status: "implemented",
+    signature: "Game.entity.removeTag(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>",
+    description: "通过可取消before/after移除实体的完整标签。标签不存在时成功返回changed=false。门禁恢复时核对同一实体实例、维度、区块与标签变更代次，已经增删后改回相同集合也会拒绝旧请求。",
+    returns: "Promise<EntityTagMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:cow\", limit: 1 });\nif (!subject) throw new Error(\"ENTITY_NOT_FOUND\");\nconst result = await Game.entity.removeTag(world.id, subject.id, subject.dimensionId, \"example:guard\");\nconsole.log(result.changed, result.current);"
+  },
+  {
+    id: "mcpe.Entity.removeTag",
+    category: "oop",
+    side: "server",
+    status: "implemented",
+    signature: "entity.removeTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>",
+    description: "通过可取消before/after移除实体的完整标签。标签不存在时成功返回changed=false。门禁恢复时核对同一实体实例、维度、区块与标签变更代次，已经增删后改回相同集合也会拒绝旧请求。",
+    returns: "Promise<EntityTagMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:cow\", limit: 1 });\nif (!subject) throw new Error(\"ENTITY_NOT_FOUND\");\nconst entity = world.entity(subject.id);\nconst result = await entity.removeTag(subject.dimensionId, \"example:guard\");\nconsole.log(result.changed, result.current);"
+  },
+  {
+    id: "mcpe.Player.removeTag",
+    category: "oop",
+    side: "server",
+    status: "implemented",
+    signature: "player.removeTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>",
+    description: "通过可取消before/after移除实体的完整标签。标签不存在时成功返回changed=false。门禁恢复时核对同一实体实例、维度、区块与标签变更代次，已经增删后改回相同集合也会拒绝旧请求。 Player继承Entity标签方法，须先取得实际玩家ID创建稳定句柄。",
+    returns: "Promise<EntityTagMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.read 或 world.write。标签须为1..32766字节有效UTF-8，保留大小写、空格和Unicode文本，数量不另设上限。维度/实体失效按 DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE 拒绝。客户端缺bit17返回 ENTITY_TAGS_PROTOCOL_UNSUPPORTED，尚未同步或未知存档形式返回 ENTITY_TAGS_NOT_AVAILABLE。写入仅服务端，before20游戏tick超时或目标/标签代次/所在区块变化按 EVENT_GATE_* 或 ENTITY_TAG_STATE_CHANGED 拒绝。",
+    example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst current = await mcpe.runtime.currentPlayer();\nconst subject = current && await current.get();\nif (!subject) throw new Error(\"PLAYER_NOT_FOUND\");\nconst player = world.player(subject.id);\nconst result = await player.removeTag(subject.dimensionId, \"example:guard\");\nconsole.log(result.changed, result.current);"
+  },
+  {
+    id: "events.entityTags",
+    category: "events",
+    side: "server",
+    status: "implemented",
+    signature: "events.before(\"entity.tag.add.before\" | \"entity.tag.remove.before\", listener) / events.after(\"entity.tag.add.after\" | \"entity.tag.remove.after\", listener)",
+    description: "观察或取消服务端持久标签增删。before含tag和完整previous排序集合，after含accepted、changed、成功current或失败reason。主体可为Player，事件不阻塞游戏线程。",
+    returns: "Subscription",
+    thread: "游戏线程 -> Node -> 游戏线程",
+    async: "同步注册 · 异步gate",
+    errors: "20游戏tick超时拒绝。同实例在同区块自然移动允许继续，标签代次、维度、实例或区块变化拒绝旧请求。",
+    example: "events.before(\"entity.tag.remove.before\", event => {\n  if (event.data.tag === \"example:protected\") event.cancel(\"保留保护标签\");\n});\nevents.after(\"entity.tag.add.after\", event => {\n  console.log(event.data.accepted, event.data.changed, event.data.current, event.data.reason);\n});"
+  }
+);
+
 const list = document.querySelector("#function-list");
 const detail = document.querySelector("#function-detail");
 const search = document.querySelector("#api-search");
@@ -9406,12 +9598,15 @@ function getVisibleEntries() {
       entry.id,
       entry.signature,
       entry.description,
+      entry.errors,
       entry.thread,
       entry.returns,
       entry.side || executionSideFor(entry.id),
       entryStatusLabel(entry),
       categories[entry.category],
       entrySide(entry),
+      sideLabels[entrySide(entry)],
+      entryStatus(entry),
     ]
       .join(" ")
       .toLocaleLowerCase();

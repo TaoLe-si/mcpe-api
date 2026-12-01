@@ -23,7 +23,7 @@
 
         <label class="search-box" for="api-search">
           <span>搜索函数</span>
-          <input id="api-search" type="search" placeholder="名称、分类、说明、侧别、状态" autocomplete="off">
+          <input id="api-search" type="search" placeholder="名称、分类、说明、错误、侧别、状态" autocomplete="off">
           <kbd>/</kbd>
         </label>
 
@@ -97,7 +97,7 @@
                   <option value="all">全部</option>
                   <option value="both">两端</option>
                   <option value="server">仅服务端</option>
-                  <option value="client">仅客户端</option>
+                  <option value="client">客户端表面</option>
                   <option value="manifest">按清单限制</option>
                   <option value="inherited">继承底层 API</option>
                   <option value="mixed">按方法限制</option>
@@ -152,7 +152,7 @@
             </div>
             <div class="thread-item">
               <span class="thread-index">03</span>
-              <div><h3>平台 UI 与渲染保持线程边界</h3><p>已接入的 Android UI 调用投递到主线程。游戏内 UI 和 Render 适配器仍待接入，Java、Render 与游戏线程都不会直接执行 JS 闭包。</p></div>
+              <div><h3>平台 UI 与渲染保持线程边界</h3><p>Android UI 调用投递到主线程。游戏内通知、对话框和消息由对应队列执行，HUD 与世界线框绘制在渲染阶段提交。完成结果通过队列返回 Node。</p></div>
             </div>
             <div class="thread-item">
               <span class="thread-index">04</span>

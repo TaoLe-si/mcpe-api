@@ -444,6 +444,12 @@ declare module "@mcpe/bridge" {
     /** 修改实体每 tick 世界位移速度的可取消 gate 与结果事件。 */
     "entity.velocity.set.before": EntityVelocitySetBeforePayload;
     "entity.velocity.set.after": EntityVelocitySetAfterPayload;
+    /** 添加或移除持久实体标签前的可取消服务端事件。 */
+    "entity.tag.add.before": EntityTagBeforePayload;
+    "entity.tag.remove.before": EntityTagBeforePayload;
+    /** 标签提交、幂等结果或拒绝后的实际结算。 */
+    "entity.tag.add.after": EntityTagAfterPayload;
+    "entity.tag.remove.after": EntityTagAfterPayload;
     /** 服务端替换 Mob 寻路目标前的可取消事件，最多等待 20 个游戏 tick。 */
     "entity.navigation.move.before": EntityNavigateBeforePayload;
     "entity.navigation.move.after": EntityNavigationAfterPayload<EntityNavigateBeforePayload>;
@@ -1100,7 +1106,7 @@ declare module "@mcpe/bridge" {
       readonly authoritative: true;
       readonly reason?: string;
     };
-    /** 权威服务端 InteractPacket action 1 的实体交互门禁，提交前复核原玩家、原目标实例和完整持有物品 NBT。 */
+    /** 远程 InteractPacket action 1 与托管本地 GameMode 交互共用门禁，提交前复核双方实例、区块与完整持有物品 NBT。 */
     "entity.interact.before": EntityActionBeforePayload & { readonly operation: "interact" };
     /** 实体交互完成或拒绝后的服务端观察事件。 */
     "entity.interact.after": EntityActionAfterPayload & { readonly operation: "interact" };
@@ -1108,14 +1114,16 @@ declare module "@mcpe/bridge" {
     "entity.attack.before": EntityActionBeforePayload & { readonly operation: "attack" };
     /** 实体攻击完成或拒绝后的服务端观察事件。 */
     "entity.attack.after": EntityActionAfterPayload & { readonly operation: "attack" };
-    /** 权威服务端方块使用或放置尝试的可取消门禁。仅覆盖服务端 UseItemPacket 点击方块路径，客户端预测、空中物品使用和实体交互不会派发。 */
+    /** 远程 UseItemPacket 与托管本地 GameMode 点击方块共用的可取消门禁，提交前复核玩家实例、完整物品和区块。 */
     "block.use.before": {
       readonly worldId: WorldId;
       readonly dimensionId: DimensionId;
       readonly playerId: string;
       readonly operation: "useItemOnBlock";
+      /** 本地 GameMode 为 local，认证的远程 UseItemPacket 为 remote。 */
+      readonly source?: "local" | "remote";
       readonly position: Vec3i;
-      /** UseItemPacket 的目标面，范围为 0..5。 */
+      /** 原生目标面，范围为 0..5。 */
       readonly face: number;
       readonly block: BlockState;
       /** 点击方块所指面的相邻方块，即潜在放置目标。 */
@@ -1129,8 +1137,10 @@ declare module "@mcpe/bridge" {
       readonly dimensionId: DimensionId;
       readonly playerId: string;
       readonly operation: "useItemOnBlock";
+      /** 保留触发 before 时的本地或远程来源。 */
+      readonly source?: "local" | "remote";
       readonly position: Vec3i;
-      /** UseItemPacket 的目标面，范围为 0..5。 */
+      /** 原生目标面，范围为 0..5。 */
       readonly face: number;
       readonly block: BlockState;
       /** 点击方块所指面的相邻方块，即潜在放置目标。 */
@@ -1142,13 +1152,15 @@ declare module "@mcpe/bridge" {
       readonly authoritative: true;
       readonly reason?: string;
     };
-    /** 权威服务端挖掘门禁，提交前复核原玩家、完整工具 NBT、热栏链接和原区块实例。face=-1 表示协议未携带破坏面。 */
+    /** 远程与托管本地挖掘门禁，提交前复核原玩家、完整工具 NBT、热栏链接和原区块。远程 face=-1，本地保留实际破坏面。 */
     "block.break.before": {
       readonly worldId: WorldId;
       readonly dimensionId: DimensionId;
       readonly playerId: string;
       readonly position: Vec3i;
-      readonly face: -1;
+      readonly source?: "local" | "remote";
+      /** -1 表示远程协议未携带面，0..5 为托管本地 GameMode 的原生面。 */
+      readonly face: -1 | 0 | 1 | 2 | 3 | 4 | 5;
       readonly block: BlockState;
       readonly tool: ItemDescriptor | null;
     };
@@ -1158,7 +1170,9 @@ declare module "@mcpe/bridge" {
       readonly dimensionId: DimensionId;
       readonly playerId: string;
       readonly position: Vec3i;
-      readonly face: -1;
+      readonly source?: "local" | "remote";
+      /** 保留 before 的实际破坏面或未知面哨兵。 */
+      readonly face: -1 | 0 | 1 | 2 | 3 | 4 | 5;
       readonly block: BlockState;
       readonly tool: ItemDescriptor | null;
       readonly accepted: boolean;
@@ -3195,7 +3209,9 @@ declare module "@mcpe/bridge" {
     /** 方块关联的自定义方块实体资源 ID。 */
     readonly blockEntityResourceId?: ItemIdentifier;
     readonly isAir: boolean;
+    /** Block 定义级 solidity，自定义方块由基础 occlusionBoxes 派生。当前位置 aux 的上下文判定见 World.isInWall。 */
     readonly isSolid: boolean;
+    /** Block 定义级 blocking，自定义方块由基础碰撞盒派生。当前位置 aux 的实际判定见 World.isSolidBlockingBlock。 */
     readonly solidBlocking: boolean;
     readonly unbreakable: boolean;
     readonly canBeBuiltOver: boolean;
@@ -4439,6 +4455,8 @@ declare module "@mcpe/bridge" {
         readonly rotation?: Vec3;
         /** 初始每 tick 位移向量，每轴范围 -10..10，省略时保留原生构造的初速度。 */
         readonly velocity?: Vec3;
+        /** 初始标签集合，生成前复制校验，重复合并并在 addEntity 前应用。 */
+        readonly tags?: readonly string[];
       }
     | {
         readonly op: "sendMessage";
@@ -5511,7 +5529,7 @@ declare module "@mcpe/bridge" {
     readonly dimensionId?: DimensionId;
     /** 非 minecraft 命名空间按自定义 ID 精确匹配，原版名称按原生实体类型匹配。支持 minecraft:player 与 Player。省略时查询 Mob 分类，包含 Player，每个玩家只出现一次。 */
     readonly type?: string;
-    /** 标签筛选尚未接入，非空数组返回 FILTER_UNSUPPORTED: tags。 */
+    /** all-of 标签集合，实体须包含每一项，重复项合并。每项为非空有效 UTF-8，最多 32766 字节，数量不另设上限。空数组不筛选。客户端未协商 bit17 或候选实体标签尚未同步时明确拒绝。 */
     readonly tags?: readonly string[];
     /** 可选的空间范围。省略时以本地玩家坐标为中心，无本地玩家时使用原点，半径为 64。显式 dimensionId 保留相同坐标范围。 */
     readonly within?: SpatialQuery;
@@ -5675,12 +5693,46 @@ declare module "@mcpe/bridge" {
     readonly airSupply: number;
     /** Entity::TOTAL_AIR_SUPPLY 原版参考常量，当前为 300；它不是 airSupply 的上下界。 */
     readonly maxAirSupply: number;
-    /** 实体标签。 */
+    /** 标签集合的稳定排序值副本。文字区分大小写，推荐模组使用命名空间前缀。读取前应检查 tagsAvailable。 */
     readonly tags: readonly string[];
+    /** 服务端标签存档可解释或客户端收到 bit17 权威副本时为 true。旧协议、尚未同步或未知存档形式时为 false，空数组不能据此判断实体没有标签。 */
+    readonly tagsAvailable: boolean;
     /** 实体快照实际读取端。 */
     readonly observedOn: "client" | "server";
     /** 当前快照是否来自权威服务端 Level。 */
     readonly authoritative: boolean;
+  }
+
+  /** 实体标签写入前的只读副本。 */
+  export interface EntityTagBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId: ModId;
+    readonly tag: string;
+    readonly previous: readonly string[];
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface EntityTagMutationResult extends Omit<EntityTagBeforePayload, "sourceModId" | "previous"> {
+    readonly accepted: true;
+    readonly changed: boolean;
+    readonly current: readonly string[];
+    readonly tick: number;
+    readonly revision: number;
+    readonly gated: true;
+  }
+
+  /** 拒绝在首次目标检查之前发生时，previous 可以省略。 */
+  export interface EntityTagAfterPayload extends Omit<EntityTagBeforePayload, "previous"> {
+    readonly previous?: readonly string[];
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly current?: readonly string[];
+    readonly reason?: string;
+    readonly tick: number;
+    readonly revision: number;
   }
 
   /** 生成实体的请求。 */
@@ -5697,7 +5749,7 @@ declare module "@mcpe/bridge" {
     readonly rotation?: Vec3;
     /** 初始每游戏 tick 位移向量。各轴为有限 -10..10，省略时保留该原生类型的构造初速度。在 addEntity 前设置并进入首次生成包。 */
     readonly velocity?: Vec3;
-    /** 预留初始标签，当前生成入口暂不应用。 */
+    /** 初始标签，创建后、addEntity 前应用并持久化。每项为非空有效 UTF-8，最多 32766 字节，数量不另设上限，重复项合并。 */
     readonly tags?: readonly string[];
     /** 预留组件初始数据，当前生成入口暂不应用。 */
     readonly data?: Readonly<Record<string, JsonValue>>;
@@ -6631,6 +6683,35 @@ declare module "@mcpe/bridge" {
   };
 
   export interface GameEntityApi {
+    /** 读取实体完整标签集合。@side both。需要 world.read，Player 也支持。 */
+    /** @param worldId 当前连接世界的标识。 */
+    /** @param entityId 实体十进制唯一 ID。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
+    /** @throws ENTITY_TAGS_PROTOCOL_UNSUPPORTED 表示客户端缺 bit17，ENTITY_TAGS_NOT_AVAILABLE 表示副本尚未同步或存档标签形式不可解释。 */
+    getTags(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<readonly string[]>;
+    /** 判断实体是否包含完整、区分大小写的标签。@side both。需要 world.read。 */
+    /** @param worldId 当前连接世界的标识。 */
+    /** @param entityId 实体十进制唯一 ID。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param tag 非空有效 UTF-8 文本，最多 32766 字节，保留空格、大小写与 Unicode 文本。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
+    hasTag(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<boolean>;
+    /** 向实体添加持久标签。@side server。需要 world.write，entity.tag.add.before 可取消，20 游戏 tick 超时拒绝。 */
+    /** @param worldId 当前连接世界的标识。 */
+    /** @param entityId 实体或玩家十进制唯一 ID。 */
+    /** @param dimensionId 主体当前所在的已创建内建或自定义维度。 */
+    /** @param tag 非空有效 UTF-8 文本，最多 32766 字节。重复添加返回 changed=false。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
+    /** @throws ENTITY_TAG_STATE_CHANGED 表示门禁等待期间标签代次、实体实例、维度或所在区块变化。 */
+    addTag(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>;
+    /** 移除实体的持久标签。@side server。需要 world.write，entity.tag.remove.before 可取消。 */
+    /** @param worldId 当前连接世界的标识。 */
+    /** @param entityId 实体或玩家十进制唯一 ID。 */
+    /** @param dimensionId 主体当前所在的已创建内建或自定义维度。 */
+    /** @param tag 要移除的完整标签文本。不存在时返回 changed=false。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
+    removeTag(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>;
     /** 将区块持有的非玩家实体搬到已创建的另一维度，保留实体 ID 与实例。@side server。需要 world.write。 */
     /** preserve 原子预检并搬移骑乘、乘客、双向拴绳连通图，保留相对位置。detach 原生下车并解除主体的传入/传出拴绳，掉落对应 lead，旧空拴绳结保留。 */
     /** 来源、目标和附着支持区块均须已加载且可写。绘画与拴绳结要求整数格平移，并通过目标位置的原生 survives 校验。ItemFrame 在此版本属于方块实体。 */
@@ -6883,7 +6964,7 @@ declare module "@mcpe/bridge" {
     /** 按过滤器读取实体快照。当前宿主已接入，需要 world.read。客户端只能查询当前连接世界。 */
     /** @side both。客户端只查询当前连接世界的本地副本。 */
     /** @param worldId 世界标识。 */
-    /** @param filter 可选维度、实体类型、空间范围与数量限制。省略维度时保持本地玩家维度或 overworld，非空 tags 尚未支持。 */
+    /** @param filter 可选维度、实体类型、all-of 标签、空间范围与数量限制。省略维度时保持本地玩家维度或 overworld，标签先于数量限制筛选。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     query(worldId: WorldId, filter?: EntityFilter, options?: RequestOptions): Promise<readonly EntitySnapshot[]>;
     /** 生成原版或已注册自定义实体，经过 entity.spawn.before/after。执行前复核目标维度、区块实例、注册资料与宿主/世界代数。 */
@@ -8074,7 +8155,7 @@ declare module "@mcpe/bridge" {
     readonly icon?: string;
   }
 
-  /** 流体注册数据。材质 profile 复用 Water/Lava 运行时语义，同时为每个流体保存独立 identity。 */
+  /** 流体注册数据。材质 profile 复用 Water/Lava 运行时语义，同时为每个流体保存独立 identity。同一流体的 flowing/still 共享身份；流向、液面高度与邻接面按该身份采样，不与相同 profile 的其他流体合并。 */
   export interface FluidDefinitionData {
     /** 只能使用 water 或 lava，决定材质、碰撞和原版交互模板。 */
     readonly materialProfile: "water" | "lava";
@@ -8510,7 +8591,7 @@ declare module "@mcpe/bridge" {
     readonly visualBoxes?: readonly BlockBox[];
     /** 附加绘制的三角网格。不替换 visualBoxes，也不改变碰撞、选取或遮挡；仅使用三角网格时设 visualBoxes: []。 */
     readonly triangles?: readonly BlockTriangle[];
-    /** 按方块 aux 位掩码选择的几何变体。变体按最具体匹配优先。面级遮挡和完整不透明渲染判定使用 aux 变换后的 occlusionBoxes；全局静态 solidity/lightBlock、依赖静态 solidity 的 AO 路径及支撑标记仍由基础 shape 派生。 */
+    /** 按方块 aux 位掩码选择的几何变体。变体按最具体匹配优先。面级遮挡和完整不透明渲染判定使用 aux 变换后的 occlusionBoxes；上下文支撑与整格遮挡查询使用当前 aux 变换后的碰撞/遮挡盒并集，覆盖范围限定为当前单位方块；全局静态 solidity/lightBlock、BlockType 属性及依赖静态 solidity 的 AO 路径仍由基础 shape 派生。 */
     readonly variants?: readonly BlockGeometryVariant[];
     /** 用于邻接面遮挡判断的盒子列表。省略时继承 boxes，显式传空数组表示不遮挡邻接面。并集覆盖完整方块时派生 isSolid、光照遮挡和完整不透明/AO 状态。 */
     readonly occlusionBoxes?: readonly BlockBox[];
@@ -10471,9 +10552,9 @@ declare module "@mcpe/bridge" {
     /** @param commands 要执行的命令数组。含 setBlock、removeEntity 或 teleportEntity 的批次必须只有一条命令。 */
     /** @param options 当前不用于中断已入队命令。 */
     enqueue(commands: readonly GameCommand[], options?: RequestOptions): Promise<CommandBatchResult>;
-    /** 查询该世界中的实体值快照。支持显式已创建维度、实体类型、空间范围和数量限制，暂不支持标签过滤。默认 Mob 分类包含 Player，每个玩家只返回一次。 */
+    /** 查询该世界中的实体值快照。支持显式已创建维度、实体类型、all-of 标签、空间范围和数量限制。默认 Mob 分类包含 Player，每个玩家只返回一次。 */
     /** @side both。需要 world.read。 */
-    /** @param filter 可选 dimensionId、type、within 与 limit，必须是对象。省略维度使用本地玩家维度，无本地玩家时使用 overworld。显式未知或尚未创建维度拒绝。 */
+    /** @param filter 可选 dimensionId、type、tags、within 与 limit，必须是对象。省略维度使用本地玩家维度，无本地玩家时使用 overworld。显式未知或尚未创建维度拒绝，标签先于数量限制筛选。 */
     /** @param options 当前不用于中断已入队的宿主请求。 */
     queryEntities(filter?: EntityFilter, options?: RequestOptions): Promise<readonly EntitySnapshot[]>;
     /** 在该世界生成实体，复用 entity.spawn.before/after 与完整目标复核。请求中的 worldId 由当前 World 句柄覆盖。 */
@@ -10501,6 +10582,25 @@ declare module "@mcpe/bridge" {
 
   /** 实体面向对象包装，只保存冻结的世界和实体标识值，不持有游戏对象指针。每次调用由宿主在游戏线程重新校验当前世界与实体，游戏命令队列不设容量上限。普通宿主请求当前不会根据 signal/timeoutMs 中断已入队操作。 */
   export interface Entity {
+    /** 读取标签集合。@side both。需要 world.read。Player 继承此方法并使用显式稳定 ID。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
+    getTags(dimensionId: DimensionId, options?: RequestOptions): Promise<readonly string[]>;
+    /** 判断完整标签是否存在。@side both。需要 world.read。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param tag 非空有效 UTF-8 文本，最多 32766 字节，区分大小写。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
+    hasTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<boolean>;
+    /** 添加持久标签。@side server。需要 world.write，使用 entity.tag.add.before/after。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param tag 非空有效 UTF-8 文本，最多 32766 字节，重复添加返回 changed=false。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
+    addTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>;
+    /** 移除持久标签。@side server。需要 world.write，使用 entity.tag.remove.before/after。 */
+    /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
+    /** @param tag 要移除的完整标签文本，不存在时返回 changed=false。 */
+    /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
+    removeTag(dimensionId: DimensionId, tag: string, options?: RequestOptions): Promise<EntityTagMutationResult>;
     /** 将该非玩家实体或显式选择的关系组搬移到另一维度，复用 Game.entity.changeDimension 的完整校验和事件。 */
     /** @side server。需要 world.write，entity.dimension.change.before 可取消，20 游戏 tick 超时拒绝。 */
     /** @param fromDimensionId 主体当前来源维度。 */
