@@ -978,10 +978,16 @@ declare module "@mcpe/bridge" {
     "player.arm.swing.before": PlayerWriteBeforePayload;
     /** 挥手请求完成后报告原版动画是否实际开始。 */
     "player.arm.swing.after": PlayerWriteAfterPayload & { readonly started?: boolean };
-    /** 设置实体名称标签文本的可取消门禁。 */
-    "entity.nameTag.set.before": EntityFieldWriteBeforePayload & { readonly nameTag: string };
-    /** 设置实体名称标签可见性的可取消门禁。 */
-    "entity.nameTagVisible.set.before": EntityFieldWriteBeforePayload & { readonly nameTagVisible: boolean };
+    /** 设置实体名称标签文本的可取消门禁。current 是门禁前的实际名称。 */
+    "entity.nameTag.set.before": EntityFieldWriteBeforePayload & {
+      readonly nameTag: string;
+      readonly current: { readonly nameTag: string };
+    };
+    /** 设置实体名称标签可见性的可取消门禁。current 是门禁前的实际可见状态。 */
+    "entity.nameTagVisible.set.before": EntityFieldWriteBeforePayload & {
+      readonly nameTagVisible: boolean;
+      readonly current: { readonly nameTagVisible: boolean };
+    };
     /** 设置 Mob 潜行状态的可取消门禁，仅目标为 Mob/Player 时派发。 */
     "entity.sneaking.set.before": EntityFieldWriteBeforePayload & {
       readonly sneaking: boolean;
@@ -1002,8 +1008,15 @@ declare module "@mcpe/bridge" {
       readonly invisible: boolean;
       readonly current: { readonly invisible: boolean; readonly nameTagVisible: boolean };
     };
-    /** 设置实体点燃时间的可取消门禁。 */
-    "entity.onFire.set.before": EntityFieldWriteBeforePayload & { readonly seconds: number };
+    /** 设置实体点燃时间的可取消门禁。允许原生火计时自然递减，其他燃烧变更使旧请求失效。 */
+    "entity.onFire.set.before": EntityFieldWriteBeforePayload & {
+      readonly seconds: number;
+      readonly current: {
+        readonly remainingFireTicks: number;
+        readonly isOnFire: boolean;
+        readonly fireImmune: boolean;
+      };
+    };
     /** 实体名称标签写入完成或被拒绝后的观察事件。 */
     "entity.nameTag.set.after": EntityFieldWriteAfterPayload & { readonly nameTag: string };
     /** 实体名称可见性写入完成或被拒绝后的观察事件。 */
@@ -6974,7 +6987,7 @@ declare module "@mcpe/bridge" {
     /** @param request 目标世界、类型、位置与可选维度、初始角度和初速度。 */
     /** @param options 兼容请求选项，已排队的原生生成由世界生命周期和 before gate 结算。 */
     spawn(request: SpawnEntityRequest, options?: RequestOptions): Promise<EntityMutationResult>;
-    /** 设置实体名称标签文本，不会改变名称标签可见标志。可由 entity.nameTag.set.before 事件取消，20 个游戏 tick 超时默认拒绝。 */
+    /** 设置实体名称标签文本，可由 entity.nameTag.set.before 取消。提交时复核原实体、区块、旧名称及关联容器名称，20 个游戏 tick 超时默认拒绝。 */
     /** @side both。需要 world.write；客户端结果只表示当前连接 Level 的本地执行。 */
     /** @param worldId 世界标识。 */
     /** @param entityId 十进制 EntityUniqueID 字符串。 */
@@ -6982,7 +6995,7 @@ declare module "@mcpe/bridge" {
     /** @param name 名称标签文本，UTF-8 编码后最多 32766 字节。 */
     /** @param options 调用选项。事件 gate 超时以游戏 tick 计，普通 RequestOptions.signal/timeoutMs 不取消入队操作。 */
     setNameTag(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string, options?: RequestOptions): Promise<EntityWriteResult>;
-    /** 设置实体名称标签是否可见。可由 entity.nameTagVisible.set.before 事件取消，20 个游戏 tick 超时默认拒绝。 */
+    /** 设置实体名称标签是否可见。可由 entity.nameTagVisible.set.before 取消，提交时复核原实体、区块和旧可见状态，20 个游戏 tick 超时默认拒绝。 */
     /** @side both。需要 world.write；客户端结果只表示当前连接 Level 的本地执行。 */
     /** @param worldId 世界标识。 */
     /** @param entityId 十进制 EntityUniqueID 字符串。 */
@@ -7037,7 +7050,7 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 目标实体所在维度。 */
     /** @param options gate 可取消写入；普通 signal/timeoutMs 不取消已入队请求。 */
     markPersistent(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<PersistentEntityMutationResult>;
-    /** 设置实体点燃时间。可由 entity.onFire.set.before 事件取消，20 个游戏 tick 超时默认拒绝。 */
+    /** 调用原生点燃入口并保留更长的既有火计时。基础 Entity 在水或雨中忽略点燃，Mob 按护甲火焰保护缩短时间。before 可取消，提交时允许自然倒计时并复核其他燃烧变更、原实例、区块与原生输入，20 游戏 tick 超时拒绝。 */
     /** @side both。需要 world.write；客户端结果只表示当前连接 Level 的本地执行。 */
     /** @param worldId 世界标识。 */
     /** @param entityId 十进制 EntityUniqueID 字符串。 */
@@ -8710,9 +8723,9 @@ declare module "@mcpe/bridge" {
     readonly bottomValue: number;
   }
 
-  /** 自定义方块的放置数据规则。 */
+  /** 自定义方块的放置数据规则。原生放置预检与实际写入共用最终 aux，实体碰撞按该 aux 的变体碰撞盒检查。 */
   export interface BlockPlacementDefinition {
-    /** 基础 aux，省略时为 input。普通动态 BlockItem 的原生输入 aux 可能已为 0。 */
+    /** 基础 aux，省略时为 input。input 保留自定义方块物品 aux 的低 8 位，随后按 orientation 和 half 的 mask 覆写。 */
     readonly base?: "input" | "zero";
     /** 可选方向覆盖。 */
     readonly orientation?: BlockPlacementOrientation;
@@ -10767,13 +10780,13 @@ declare module "@mcpe/bridge" {
     /** @param ticks 非负整数，范围 0..2147483647。 */
     /** @param options before gate 期间会扣除已流逝 tick 并复核当前延迟。 */
     setItemPickupDelay(dimensionId: DimensionId, ticks: number, options?: RequestOptions): Promise<EntityPickupDelayMutationResult>;
-    /** 设置实体名称标签文本，不改变可见标志。对应 entity.nameTag.set.before/after 事件。 */
+    /** 设置实体名称标签文本。对应 entity.nameTag.set.before/after，提交时复核旧名称、关联容器名称及原实体和区块实例。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
     /** @param dimensionId 实体当前所在维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param name 名称标签文本，UTF-8 编码后最多 32766 字节。 */
     /** @param options 普通宿主写请求入队后不支持通过 signal/timeoutMs 中断；before 事件 gate 仍可取消。 */
     setNameTag(dimensionId: DimensionId, name: string, options?: RequestOptions): Promise<EntityWriteResult>;
-    /** 设置实体名称标签是否可见。对应 entity.nameTagVisible.set.before/after 事件。 */
+    /** 设置实体名称标签是否可见。对应 entity.nameTagVisible.set.before/after，提交时复核旧可见状态及原实体和区块实例。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
     /** @param dimensionId 实体当前所在维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param visible 是否显示名称标签。 */
@@ -10814,7 +10827,7 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 实体当前所在维度。 */
     /** @param options gate 可取消写入。 */
     markPersistent(dimensionId: DimensionId, options?: RequestOptions): Promise<PersistentEntityMutationResult>;
-    /** 设置实体点燃持续时间。对应 entity.onFire.set.before/after 事件。 */
+    /** 调用原生点燃入口。基础 Entity 检查水雨，Mob 按护甲火焰保护缩短时间。对应 entity.onFire.set.before/after，允许自然倒计时并复核燃烧变更代次、原生输入及实体和区块实例。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
     /** @param dimensionId 实体当前所在维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param seconds 点燃持续秒数，必须为 1 到 1638 的整数。 */

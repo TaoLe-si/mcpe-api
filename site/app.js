@@ -910,7 +910,7 @@ const apiEntries = [
     category: "oop",
     side: "both",
     signature: "entity.setNameTag(dimensionId: DimensionId, name: string, options?: RequestOptions): Promise<EntityWriteResult>",
-    description: "通过 entity.nameTag.set.before/after 写入实体名称文本。dimensionId 显式指定实体当前维度，成功的 current 返回实际标签和状态值副本。",
+    description: "通过 entity.nameTag.set.before/after 写入实体名称文本。before.current.nameTag 提供旧名称，提交前复核旧名称、关联容器名称及原实体和区块实例。dimensionId 显式指定原版或已创建的自定义维度，成功的 current 返回实际标签和状态值副本。",
     returns: "Promise<EntityWriteResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · side both",
@@ -922,7 +922,7 @@ const apiEntries = [
     category: "oop",
     side: "both",
     signature: "entity.setNameTagVisible(dimensionId: DimensionId, visible: boolean, options?: RequestOptions): Promise<EntityWriteResult>",
-    description: "通过 entity.nameTagVisible.set.before/after 单独修改名称标签可见状态。请求在游戏线程重验当前实体实例和维度后提交。",
+    description: "通过 entity.nameTagVisible.set.before/after 单独修改名称标签可见状态。before.current.nameTagVisible 提供旧标志，游戏线程重验旧可见状态、原实体和区块实例及当前维度后提交。",
     returns: "Promise<EntityWriteResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · side both",
@@ -1006,7 +1006,7 @@ const apiEntries = [
     category: "oop",
     side: "both",
     signature: "entity.setOnFire(dimensionId: DimensionId, seconds: number, options?: RequestOptions): Promise<EntityWriteResult>",
-    description: "经 entity.onFire.set.before/after 调用原生 setOnFire。seconds 为 1..1638 整数，原生保留更长的既有燃烧时间，并在实体处于水或雨中时拒绝点燃，current 报告实际燃烧状态。",
+    description: "经 entity.onFire.set.before/after 调用原生 setOnFire。seconds 为 1..1638 整数，原生保留更长的既有燃烧时间。基础 Entity 在水或雨中忽略点燃，Mob 按护甲火焰保护缩短时间。before.current 提供实际旧火计时，等待时允许自然倒计时，提交前复核其他火状态变更、原生输入及实体和区块实例，current 报告实际结果。",
     returns: "Promise<EntityWriteResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · side both",
@@ -4929,7 +4929,7 @@ const apiEntries = [
     signature:
       "Game.entity.setNameTag(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string, options?: RequestOptions): Promise<EntityWriteResult>",
     description:
-      "在游戏 tick 写入实体名称标签文本，不会修改名称标签可见标志。目标 ID 使用十进制 EntityUniqueID 字符串，dimensionId 必须是实体当前所在的 overworld 或 nether。成功结果在 current 中包含修改后的名称标签、可见状态及实体燃烧状态副本。entity.nameTag.set.before 可取消写入，after 只观察结果。",
+      "在游戏 tick 写入实体名称标签文本。目标 ID 使用十进制 EntityUniqueID 字符串，dimensionId 显式指定实体当前所在的原版或已创建自定义维度。entity.nameTag.set.before 的 current.nameTag 提供旧名称，可取消写入，提交前复核旧名称、关联容器名称及原实体和区块实例。成功结果的 current 包含实际名称标签、可见状态和燃烧状态值副本，after 观察结果。",
     returns: "Promise<EntityWriteResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
@@ -4945,7 +4945,7 @@ const apiEntries = [
     signature:
       "Game.entity.setNameTagVisible(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, visible: boolean, options?: RequestOptions): Promise<EntityWriteResult>",
     description:
-      "在游戏 tick 单独设置实体名称标签的可见标志。目标 ID 使用十进制 EntityUniqueID 字符串，dimensionId 必须是实体当前所在的 overworld 或 nether。成功结果在 current 中包含名称、可见状态和燃烧状态值副本。entity.nameTagVisible.set.before 可取消写入，after 只观察结果。",
+      "在游戏 tick 单独设置实体名称标签的可见标志。目标 ID 使用十进制 EntityUniqueID 字符串，dimensionId 显式指定实体当前所在的原版或已创建自定义维度。entity.nameTagVisible.set.before 的 current.nameTagVisible 提供旧标志，可取消写入，提交前复核旧可见状态及原实体和区块实例。成功结果的 current 包含实际名称、可见状态和燃烧状态值副本，after 观察结果。",
     returns: "Promise<EntityWriteResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
@@ -5057,7 +5057,7 @@ const apiEntries = [
     signature:
       "Game.entity.setOnFire(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, seconds: number, options?: RequestOptions): Promise<EntityWriteResult>",
     description:
-      "在游戏 tick 设置实体燃烧时间。目标 ID 使用十进制 EntityUniqueID 字符串，dimensionId 必须是实体当前所在的 overworld 或 nether。seconds 为 1 到 1638 的整数。成功结果在 current 中包含燃烧与名称标签状态副本。entity.onFire.set.before 可取消写入，after 只观察结果。",
+      "在游戏 tick 调用原生 setOnFire。目标 ID 使用十进制 EntityUniqueID 字符串，dimensionId 显式指定实体当前所在的原版或已创建自定义维度，seconds 为 1 到 1638 的整数。基础 Entity 在水雨中忽略点燃，Mob 按护甲火焰保护缩短时间，均保留更长的既有火计时。entity.onFire.set.before 的 current 提供 remainingFireTicks、isOnFire 和 fireImmune，可取消写入。等待时允许自然倒计时，其他火状态变更、原生输入及实体和区块实例变化会拒绝旧请求。成功结果的 current 报告实际燃烧与名称状态，after 观察结果。",
     returns: "Promise<EntityWriteResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
@@ -5433,7 +5433,7 @@ const apiEntries = [
     signature:
       "Game.registry.registerBlock(definition: BlockRegistryDefinition): Promise<RegistryResult>",
     description:
-      "在服务端注册自定义方块定义。id 必须使用当前模组命名空间。texture 是 terrain atlas 中的全表面兜底纹理，BlockRegistryDefinition.textures 可用 up、down、north、south、west、east 覆写方块各面；每个 Box 也可通过 textures 设置逐盒面纹理。逐盒纹理只对最终 visualBoxes 生效，未指定的面先回退到方块级 textures，再回退到 texture。shape.boxes 省略 visualBoxes 时作为默认视觉几何；显式 visualBoxes 替换 boxes 的视觉几何，其列表中的每个 Box 单独决定贴图。material 选择一个已注册的原版材质类别，会沿用其可燃、可替换、液体、移动阻挡、透明度、破坏和工具语义，any 不允许；材质本身不会选择渲染层、碰撞或遮挡形状。lightEmission 为 0..1 强度，按引擎规则换算为独立的 0..15 发光级别；lightBlock 为显式 0..15 阻光级别，省略时从遮挡盒派生，显式值覆盖派生结果。friction 必须是大于 0 的有限值。gravity 可选且须是有限非负数、转 float 后仍有限，省略为 1；它只影响破坏 TerrainParticle 每 tick 执行 vy -= gravity * 0.04，不影响世界掉落方块或实体物理。thickness 可选且必须为有限非负值、转 float 后仍有限，省略为 0；它用于实体 collisionThickness 与阴影高度，且大于 0 时原版 water-blocking 判断为 false，不改变 shape box。renderLayer 是 0..8 的原始渲染层槽位索引。brightnessGamma 可选，必须为有限非负数，省略时保留基础 Block 的 1.0；它以 pow(shade, gamma) 调整世界平面着色和 AO，gamma=0 时这些 shade 项全亮。seasonTinted 默认 false；设为 true 必须显式指定 renderLayer 6 或 7，并启用现有季节材质/tint 路径。textureIsotropic 可设 true 为所有面启用，也可传六面布尔对象；仅对世界方块表面做按位置和面的确定性 UV 旋转，不影响 GUI 图标。canBuildOver 默认 false，设为 true 会影响原版方块放置与替换判断。waterBlocking 省略时沿用原版 thickness/material 规则，显式布尔值覆盖最终水/熔岩流动阻挡判定，不改变形状或渲染。pathable 省略时沿用材质 blocksMotion 规则，显式布尔值只覆盖寻路判定；true 可能让寻路规划穿过仍有碰撞的方块。waterSpreadDropsResources 默认 true；设为 false 时水流/水桶替换目标方块前不调用资源掉落，熔岩流动特殊分支不变。comparatorSignal 可声明 0..15 整数模拟输入，显式 0 也表示信号源；省略则不提供信号源。它仅供比较器读取，不直接输出红石电源，也不创建方块实体或容器。redstoneAttachable 默认 true；false 会影响按钮侧面支撑与红石火把侧面放置，顶部支撑独立判断。obstructsChests 省略时沿用 isSolid()；显式布尔值只控制材质通过 isSolidBlocking() 预检查后的上方箱子开箱阻挡，不改一般 solidity、碰撞或渲染。canSlide 默认 false；设为 true 后，HeavyBlock 列扫描/下落逻辑可将此方块视为可滑动目标，但普通自定义 Block 不会因此自行下落。soundProfile 选择已有原版音效预设；也可以用 sound 定义四种自定义音效事件名、音量和音调，但二者不能同时指定。sound 中的事件名必须是声音定义已有的完整事件 ID，宿主不会自动增加 step./dig. 前缀。volume 是原版音量基值，各播放路径还会缩放；需要静音时使用 soundProfile: silent。creativeCategory 选择已有的创造模式分类。mapColor 可自定义地图颜色，省略时沿用材质默认颜色。tintColor 是固定 RGBA 表面乘数，缺省为白色，影响世界方块面、三角顶点颜色、GUI 图标、手持方块和掉落物渲染；它不是 JS 回调，且与 mapColor 相互独立。collisionBoxes、selectionBoxes、visualBoxes、occlusionBoxes 分别控制碰撞、选取、绘制和遮挡。triangles 会在 visualBoxes 之外附加视觉三角面，每项恰有三个顶点，position 和 uv 各分量为有限 0..1 数值；绕序叉乘确定平面法线，位置不能共线。vertex.normal 可选地指定自定义顶点法线，每分量为有限 -1..1 数值且不能是零向量，宿主会归一化；省略时使用平面法线。法线按顶点插值并用于逐点方向光照。doubleSided 默认 false，true 时绘制两面并反转显式或默认法线。每个 vertex 可用 color 指定 RGBA，省略时为白色；颜色通道乘以方块整体颜色及面向光照，alpha 参与顶点混合，GPU 在三角面内插值。triangle.texture 省略时只回退到方块级 texture。三角面不改变碰撞、选取或遮挡，mesh-only 方块应设置 visualBoxes: []。shape.variants 使用必填的 stateMask/stateValue 按 aux 选择变体，stateMask/stateValue 是 0..255 整数且 stateValue 不能设置掩码外的位。变体按 Y、X、Z 顺序旋转，再绕方块中心缩放（scale 各轴为 (0,4]，省略为 1），最后平移（translation 各轴为 -1..1，省略为 0）；变换可使局部几何超出 0..1。匹配项按 stateMask 置位数量最多优先，同等数量按声明顺序选择首项。面级遮挡与完整不透明渲染判定使用当前 aux 变换后的 occlusionBoxes。上下文 solid blocking、顶底支撑与整格遮挡使用当前 aux 的变换后盒子并集，覆盖判定限定为当前单位方块。全局静态 mSolid/mLightBlock、BlockType 属性与依赖静态 solidity 的 AO 路径仍由基础 shape 派生。未匹配时使用基础 shape。每个盒子是方块局部坐标中的轴对齐盒，坐标须在 0..1 且 min 每轴严格小于 max。客户端与服务端必须运行兼容版本的模组引擎并加载一致定义。 placement 可按输入 aux、点击面、yaw4、轴向和点击高度确定性组合放置数据。 loot 可声明内联掉落或加权掉落表及 Silk Touch 掉落。ticks 启用原版随机刻或放置后计划刻，并通过 block.tick 异步通知。",
+      "在服务端注册自定义方块定义。id 必须使用当前模组命名空间。texture 是 terrain atlas 中的全表面兜底纹理，BlockRegistryDefinition.textures 可用 up、down、north、south、west、east 覆写方块各面；每个 Box 也可通过 textures 设置逐盒面纹理。逐盒纹理只对最终 visualBoxes 生效，未指定的面先回退到方块级 textures，再回退到 texture。shape.boxes 省略 visualBoxes 时作为默认视觉几何；显式 visualBoxes 替换 boxes 的视觉几何，其列表中的每个 Box 单独决定贴图。material 选择一个已注册的原版材质类别，会沿用其可燃、可替换、液体、移动阻挡、透明度、破坏和工具语义，any 不允许；材质本身不会选择渲染层、碰撞或遮挡形状。lightEmission 为 0..1 强度，按引擎规则换算为独立的 0..15 发光级别；lightBlock 为显式 0..15 阻光级别，省略时从遮挡盒派生，显式值覆盖派生结果。friction 必须是大于 0 的有限值。gravity 可选且须是有限非负数、转 float 后仍有限，省略为 1；它只影响破坏 TerrainParticle 每 tick 执行 vy -= gravity * 0.04，不影响世界掉落方块或实体物理。thickness 可选且必须为有限非负值、转 float 后仍有限，省略为 0；它用于实体 collisionThickness 与阴影高度，且大于 0 时原版 water-blocking 判断为 false，不改变 shape box。renderLayer 是 0..8 的原始渲染层槽位索引。brightnessGamma 可选，必须为有限非负数，省略时保留基础 Block 的 1.0；它以 pow(shade, gamma) 调整世界平面着色和 AO，gamma=0 时这些 shade 项全亮。seasonTinted 默认 false；设为 true 必须显式指定 renderLayer 6 或 7，并启用现有季节材质/tint 路径。textureIsotropic 可设 true 为所有面启用，也可传六面布尔对象；仅对世界方块表面做按位置和面的确定性 UV 旋转，不影响 GUI 图标。canBuildOver 默认 false，设为 true 会影响原版方块放置与替换判断。waterBlocking 省略时沿用原版 thickness/material 规则，显式布尔值覆盖最终水/熔岩流动阻挡判定，不改变形状或渲染。pathable 省略时沿用材质 blocksMotion 规则，显式布尔值只覆盖寻路判定；true 可能让寻路规划穿过仍有碰撞的方块。waterSpreadDropsResources 默认 true；设为 false 时水流/水桶替换目标方块前不调用资源掉落，熔岩流动特殊分支不变。comparatorSignal 可声明 0..15 整数模拟输入，显式 0 也表示信号源；省略则不提供信号源。它仅供比较器读取，不直接输出红石电源，也不创建方块实体或容器。redstoneAttachable 默认 true；false 会影响按钮侧面支撑与红石火把侧面放置，顶部支撑独立判断。obstructsChests 省略时沿用 isSolid()；显式布尔值只控制材质通过 isSolidBlocking() 预检查后的上方箱子开箱阻挡，不改一般 solidity、碰撞或渲染。canSlide 默认 false；设为 true 后，HeavyBlock 列扫描/下落逻辑可将此方块视为可滑动目标，但普通自定义 Block 不会因此自行下落。soundProfile 选择已有原版音效预设；也可以用 sound 定义四种自定义音效事件名、音量和音调，但二者不能同时指定。sound 中的事件名必须是声音定义已有的完整事件 ID，宿主不会自动增加 step./dig. 前缀。volume 是原版音量基值，各播放路径还会缩放；需要静音时使用 soundProfile: silent。creativeCategory 选择已有的创造模式分类。mapColor 可自定义地图颜色，省略时沿用材质默认颜色。tintColor 是固定 RGBA 表面乘数，缺省为白色，影响世界方块面、三角顶点颜色、GUI 图标、手持方块和掉落物渲染；它不是 JS 回调，且与 mapColor 相互独立。collisionBoxes、selectionBoxes、visualBoxes、occlusionBoxes 分别控制碰撞、选取、绘制和遮挡。triangles 会在 visualBoxes 之外附加视觉三角面，每项恰有三个顶点，position 和 uv 各分量为有限 0..1 数值；绕序叉乘确定平面法线，位置不能共线。vertex.normal 可选地指定自定义顶点法线，每分量为有限 -1..1 数值且不能是零向量，宿主会归一化；省略时使用平面法线。法线按顶点插值并用于逐点方向光照。doubleSided 默认 false，true 时绘制两面并反转显式或默认法线。每个 vertex 可用 color 指定 RGBA，省略时为白色；颜色通道乘以方块整体颜色及面向光照，alpha 参与顶点混合，GPU 在三角面内插值。triangle.texture 省略时只回退到方块级 texture。三角面不改变碰撞、选取或遮挡，mesh-only 方块应设置 visualBoxes: []。shape.variants 使用必填的 stateMask/stateValue 按 aux 选择变体，stateMask/stateValue 是 0..255 整数且 stateValue 不能设置掩码外的位。变体按 Y、X、Z 顺序旋转，再绕方块中心缩放（scale 各轴为 (0,4]，省略为 1），最后平移（translation 各轴为 -1..1，省略为 0）；变换可使局部几何超出 0..1。匹配项按 stateMask 置位数量最多优先，同等数量按声明顺序选择首项。面级遮挡与完整不透明渲染判定使用当前 aux 变换后的 occlusionBoxes。上下文 solid blocking、顶底支撑与整格遮挡使用当前 aux 的变换后盒子并集，覆盖判定限定为当前单位方块。全局静态 mSolid/mLightBlock、BlockType 属性与依赖静态 solidity 的 AO 路径仍由基础 shape 派生。未匹配时使用基础 shape。每个盒子是方块局部坐标中的轴对齐盒，坐标须在 0..1 且 min 每轴严格小于 max。客户端与服务端必须运行兼容版本的模组引擎并加载一致定义。 placement 可按输入 aux、点击面、yaw4、轴向和点击高度确定性组合放置数据。base=input 保留自定义方块物品 aux 的低 8 位，最终 aux 由碰撞预检、门禁后的重新预检与实际写入共用，多个碰撞盒间的空隙保持可用。 loot 可声明内联掉落或加权掉落表及 Silk Touch 掉落。ticks 启用原版随机刻或放置后计划刻，并通过 block.tick 异步通知。",
     returns: "Promise<RegistryResult>",
     thread: "内容注册线程 -> Node",
     async: "异步 · server 注册，client/server 需兼容引擎 · 部分接入",
