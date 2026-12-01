@@ -10142,7 +10142,7 @@ declare module "@mcpe/bridge" {
       memberName: string,
       options?: JavaCallOptions
     ): Promise<T>;
-    /** 调用首个参数匹配的公开实例或静态方法。需要 java.call。文件、网络、进程、反射和 load/loadLibrary 在执行前检查对应能力。Method.invoke/Constructor.newInstance/Field/可追溯 MethodHandle 继续核对实际目标，无法核验的句柄组合拒绝。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
+    /** 调用首个参数匹配的公开实例或静态方法。非公开实现类的实例方法沿同签名公开基类或接口调用，保留实际覆盖实现。需要 java.call。文件、网络、进程、反射和 load/loadLibrary 在执行前检查对应能力。Method.invoke/Constructor.newInstance/Field/可追溯 MethodHandle 继续核对实际目标，无法核验的句柄组合拒绝。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
     /** @permission 需要 java.call。 */
     /** @param target Java 对象或类句柄。 */
     /** @param methodName 方法名称。 */

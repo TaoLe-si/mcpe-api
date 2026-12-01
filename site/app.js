@@ -6526,7 +6526,7 @@ const apiEntries = [
     signature:
       "Java.call<T>(target: JavaObject | JavaClass, method: string, args?: readonly JavaValue[], options?: JavaCallOptions): Promise<T>",
     description:
-      "需要 java.call。调用首个参数匹配的公开方法。JavaClass 转成实际 Class，JS 数组按目标元素类型递归转换，Object 中的数组为 Object[]，显式 JSONArray 参数保持 JSON 形状。Uint8Array 按视图范围复制成 byte[]，保留字节位模式。整数目标要求有限整数且在目标范围内。文件、网络、进程、反射和 Native 加载继续检查对应能力，反射转发复核实际目标。JavaCallOptions.thread 当前被忽略，需要主线程时使用 Android.ui.call。返回数组仍是 JavaObject 句柄。",
+      "需要 java.call。调用首个参数匹配的公开方法。非公开实现类的实例方法沿同签名公开基类或接口调用，保留实际覆盖实现。JavaClass 转成实际 Class，JS 数组按目标元素类型递归转换，Object 中的数组为 Object[]，显式 JSONArray 参数保持 JSON 形状。Uint8Array 按视图范围复制成 byte[]，保留字节位模式。整数目标要求有限整数且在目标范围内。文件、网络、进程、反射和 Native 加载继续检查对应能力，反射转发复核实际目标。JavaCallOptions.thread 当前被忽略，需要主线程时使用 Android.ui.call。返回数组仍是 JavaObject 句柄。",
     returns: "Promise<T>",
     thread: "Node -> Java executor -> Node",
     async: "异步",
