@@ -56,6 +56,8 @@ Horse 载入以通用 `Items` 为权威，旧 `ChestItems`、`SaddleItem`、`Arm
 
 初始化可以等待真实的 `Storage`、`Java` 和 timer 结果，before 阶段登记的 `waitUntil` 也属于完成范围。客户端在等待时先准备原版物品供菜单使用，成功后由客户端更新线程物化动态内容并刷新相关资源。动态物品此时解析已登记的自定义效果。载入世界或连接服务器的请求保存到就绪后续行，新的请求替换旧请求，离开或资源重载完成会清除旧请求。专服在尚无世界时继续处理允许的宿主请求，就绪后创建世界一次。提前调用 `Registry.materializeCustom()` 返回 `MOD_STARTUP_PENDING`。
 
+正常游戏宿主的 `startScripts` 接受请求后立即返回，解析、包暂存和可信 Native/Dex 模块加载在后台启动 worker 继续。原生调用的当次 `output` 是空计划，真实计划由 `Runtime.getLoadPlan()` 查询。可信生命周期调用在 Host mutex 外执行，停止先撤销请求和旧代数，再于后台等待清理完成。显式 `flushStartup` 供允许等待的后台原生调用使用，覆盖整个初始化阶段。栈上 ModHost 保留同步兼容入口。
+
 `events.before(name, listener)` 和 `events.after(name, listener)` 使用同一事件名表示两个阶段。已接入的游戏事件会广播给所有已加载 JavaScript 模组，before 由各模组共同参与，任一模组取消即拒绝动作，after 也会广播给所有模组。普通 `events.emit/dispatch` 仍按每个模组的 FIFO 队列处理；宿主 before gate 与 after 广播采用独立可重入调度，因此监听器等待同模组的 `Game.*` 写入不会造成 FIFO 自锁。每个模组收到独立的递归冻结 JSON payload。任一模组取消或失败时 gate 立即且只拒绝一次，不等待其余挂起监听器；等待中的模组卸载也会立即拒绝同一 gate 并清理 nonce，迟到结果不会重复结算。Before 监听器可以调用 `waitUntil()` 等待异步检查，并对可取消事件调用 `cancel(reason)` 或 `preventDefault(reason)`。订阅选项里的 `signal` 会解除监听器订阅，不会取消当前事件。`events.dispatch()` 的 `RequestOptions.signal` 可取消自定义事件 before 默认阶段，随后仍会派发 after 结果。`EventListenerOptions.timeoutMs` 限制监听器等待，超时会取消 before 默认阶段，但不会强行终止已经运行的 JS 回调。当前世界生命周期通知是游戏线程异步投递，before 取消不会追溯撤销已经完成的游戏动作。
 
 当前游戏写入挂点包括 `world.setBlock.before/after`、`entity.remove.before/after`、`entity.health.heal.before/after`、`entity.target.set.before/after`、`entity.persistent.set.before/after`、`entity.leashHolder.set.before/after`、`entity.owner.set.before/after`、`player.hotbar.link.before/after`、`player.itemUse.stop.before/after`、`world.particle.spawn.before/after`、`world.experienceOrb.spawn.before/after`、`world.item.spawn.before/after`、`Game.player` 写入事件，以及世界天气、默认出生点、昼夜循环、实体生成、自然生物生成和敌对生物生成设置事件。setBlock hook 只覆盖由 `Game.world.enqueue()` 提交的单条 `setBlock` 命令。实体删除 before 载荷带当前维度、实体类型和位置快照，gate 恢复时重新定位并复核相同实体；成功后 after 的 current 可能为空对象。玩家写入事件名为 `player.experience.add`、`player.experience.addLevels`、`player.health.set`、`player.health.heal`、`player.gameType.set`、`player.vitals.set`、`player.effect.add`、`player.effect.remove`、`player.abilities.set`、`player.hotbar.link`、`player.itemUse.stop` 和 `player.item.enchantments.set`，事件在操作对应名称后添加 `.before` 或 `.after`。Before 可在真实写入前取消，after 只报告提交结果。所有已加载模组均可观察和拦截这些事件，任一 before 监听器取消即拒绝；写入 gate 最多等待 20 个游戏 tick，超时默认拒绝。模组 Game API 发起的 world/setBlock/player/entity 写入事件在 payload 根部提供 `sourceModId`，网络玩家动作触发的事件没有该字段。
@@ -810,7 +812,9 @@ console.log(recipe.id, shapeless.id, smelting.id, particle.id, sound.id, loot.id
 
 `data.initialAttributes` 按属性精确名称配置新实例的 `{base,current?}`。base 写入原生 default[2]，保留该实例原有 min/max，current 省略时使用新 base 和已有 modifier 的实际计算结果，显式 current 必须落在 modifier 后实际范围内。数值要求有限且可表示为 float，范围或计算错误拒绝该次新建，实体尚未加入世界。原生属性须由基础类型附加，自定义属性可先通过 `registerCustom("attribute",...)` 登记，生成时附加至实例。全部初值预检成功后才赋值。`maxHealth` 与 `initialAttributes["generic.health"]` 同时出现会拒绝登记，避免两处生命值配置互相覆盖。
 
-自定义属性须在引用它的实体定义前完成登记，内容初始化先物化属性，再允许世界生成实体。跨模组引用需要声明对提供者的依赖并让提供者先完成登记。初值只用于新生成，重新载入沿既有 Attributes/ModAttributes 的 Base 与 Current 保存恢复，已保存的伤害、消耗和脚本修改值继续保留。原生属性沿现有生成/更新包同步，自定义属性沿已协商的自定义属性协议同步，其 persistent/clientSyncable 仍由属性定义决定。
+自定义属性须在引用它的实体定义前完成登记，内容初始化先物化属性，再允许世界生成实体。跨模组引用需要声明对提供者的依赖并让提供者先完成登记。初值只用于新生成，重新载入沿既有 Attributes/ModAttributes 的 Base 与 Current 保存恢复，已保存的伤害、消耗和脚本修改值继续保留。Entity 先恢复自定义属性，再进入 Mob 的原生属性与 ActiveEffects 恢复，Mob 的载入重置只作用原生属性，保留自定义 Current 供随后效果应用。
+
+这些初值属于服务端权威状态。原生 AddEntity/UpdateAttributes 包按原 clientSyncable 只同步属性名、Current 与 min/max 范围，完整 Base 以服务端属性和存档为准。AddEntity 接收端沿原格式以收到的 Current 初始化本地 Base，后续 UpdateAttributes 保留本地既有 Base。generic.attackDamage 与 generic.followRange 原定义不启用客户端同步，仍只在服务端执行相应逻辑。自定义属性沿已协商的扩展包发送完整 defaults/values 和 modifier，客户端缺定义时由目录自动登记，已有同 ID 定义不兼容时断开。clientSyncable=false 的自定义属性留在服务端，persistent=false 的属性不持久化，缺定义的历史存档值保留原 Tag。
 
 ```js
 // 清单声明 registry.attribute 和 registry.entity，在入口订阅。

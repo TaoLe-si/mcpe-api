@@ -8908,7 +8908,7 @@ declare module "@mcpe/bridge" {
       readonly base: EntityRegistryBase;
       /** 初始与最大生命值，整数 1..1024。省略时使用原生值。 */
       readonly maxHealth?: number;
-      /** 新实例入场前的属性初值，键为精确原生属性名或已登记的自定义属性 ID。自定义属性须先登记，生成时已物化，引用后会附加至新实例。仅影响新生成，NBT 恢复沿已保存值。与 maxHealth 同时配置 generic.health 返回 ENTITY_INVALID_DEFINITION。 */
+      /** 新实例入场前的权威属性初值，键为精确原生属性名或已登记的自定义属性 ID。自定义属性须先登记，生成时已物化，引用后会附加至新实例。仅影响新生成，NBT 恢复沿已保存值。原生属性按原 clientSyncable 仅同步 Current/range，完整 Base 以服务端存档为准；自定义属性沿已协商扩展包同步 defaults/values。与 maxHealth 同时配置 generic.health 返回 ENTITY_INVALID_DEFINITION。 */
       readonly initialAttributes?: Readonly<Record<string, EntityInitialAttributeDefinition>>;
       /** true 启用原生持久化标志，省略或 false 时沿用原生规则。 */
       readonly persistent?: boolean;
