@@ -2,7 +2,7 @@
 
 这个仓库只负责发布 MCPE Mod Host 的静态函数表和开发声明文件。
 
-在仓库目录执行 `npm ci`、`npm run check`，可按公开声明逐条检查函数表示例、缺失示例和重复 API ID。检查在内存中建立每条示例的独立 TypeScript 模块，依赖仅用于开发验证，静态页面直接发布 `site` 目录。
+在仓库目录执行 `npm ci`、`npm run check`，可按公开声明逐条检查函数表示例、缺失示例、重复 API ID 和方法及构造参数的中文 `@param`。检查在内存中建立每条示例的独立 TypeScript 模块，依赖仅用于开发验证，静态页面直接发布 `site` 目录。
 
 ## 目录
 
@@ -118,7 +118,11 @@ events.after("entity.interact.after", event => {
 
 所有跨线程回调都通过宿主队列返回当前 Node isolate。Java、Android、Native 和游戏线程不会直接执行 JS 闭包。监听器订阅返回 `Subscription`，可以显式 `unsubscribe()`，也可以通过 `ListenerOptions.signal` 自动取消。事件订阅、`events.dispatch()` 的 before 阶段和 `Game.system.sleep()` 支持调用方通过 `signal` 取消。`EventListenerOptions.timeoutMs` 限制 before 等待，`Game.system.sleep()` 的等待时长由 `milliseconds` 决定。普通世界、实体、玩家、指令、Storage、Compute、Java、Android 和 Render 请求会保留 `RequestOptions` 形状，但宿主当前不会读取 `signal` 或 `timeoutMs` 中断已提交操作。Native 模组和库调用的所有尾随参数都会作为 JSON 业务参数传给 C ABI。系统工作队列不设置容量上限，仍会依据参数和值大小限制、宿主停止、模组卸载及世界代数校验结束请求。
 
-权限采用清单声明即授予的默认规则。`mod.json` 中声明的能力可直接由桥接层检查通过，未声明的能力在调用入口拒绝。当前 Java bridge 只开放公开字段、方法和构造器调用。普通 Java/Android bridge 调用要求声明 `java.call`。`Java.reflect.describe` 要求单独声明 `java.reflection`，并在 Android trusted loader 可用时通过异步 Java executor 返回公开字段和方法元数据；它以 `Class.forName(..., false, loader)` 解析类，不触发静态初始化，也不读取字段值、执行方法或列出构造器和非公开成员。`Runtime.checkCapability("java.reflection")` 与 `Runtime.capabilities()` 会按声明、运行端和 trusted loader 状态报告能力。Java 对象句柄按创建它的模组隔离，不能跨模组传回使用。句柄失效时返回 `JAVA_HANDLE_INVALID`，其他模组使用时返回 `JAVA_HANDLE_NOT_OWNED`。
+权限采用清单声明即授予的默认规则。`mod.json` 中未声明的能力在调用入口拒绝。普通 Java/Android bridge 调用要求声明 `java.call`，实际文件读写、网络连接、进程执行和本机库加载继续检查 `fs.read`、`fs.write`、`network.connect`、`process.spawn` 与 `native.call`。检查发生在构造器或成员执行前，包含继承方法及返回的标准 Java 资源对象。`file:` 与 `jar:file:` URL 使用文件能力，Runtime.exec 和 ProcessBuilder.start 使用进程能力，System/Runtime.load/loadLibrary 使用本机调用能力。
+
+`Java.reflect.describe` 需要 `java.reflection`，以非初始化方式解析类并返回公开字段和方法元数据。通过 Class 查找成员、Method.invoke、Constructor.newInstance、Class.newInstance、Field 或 MethodHandles 调用也需要该能力，之后继续按实际目标检查高风险能力。可追溯的 direct lookup/unreflect 与 bindTo/asType/asFixedArity 句柄可调用，无法核验的组合返回 `JAVA_METHOD_HANDLE_TARGET_UNVERIFIED`，参数收集/展开变换返回 `JAVA_METHOD_HANDLE_TRANSFORM_UNSUPPORTED`。桥接层拒绝 ModJavaBridge 及能力检查器的管理成员，动态 defineClass/defineHiddenClass 或 ClassLoader 构造返回 `JAVA_DYNAMIC_DEFINITION_REQUIRES_DECLARED_DEX`。可信 Dex 扩展从清单加载，已安装 Dex/Native 仍在宿主进程执行。Node context 提供模组作用域。
+
+`Runtime.checkCapability()` 与 `Runtime.capabilities()` 按声明、运行端和 trusted loader 状态报告能力。Node 内置模块白名单包含基础工具模块，声明高风险能力不会增加 fs、net、http 或 child_process 模块入口。Java 对象句柄按创建它的模组隔离，失效时返回 `JAVA_HANDLE_INVALID`，跨模组传回使用返回 `JAVA_HANDLE_NOT_OWNED`。UI Runnable 显式携带本次能力副本，工作线程的后续请求创建独立上下文。
 
 `Android.permissions.request()` 检查每项系统权限是否已在 `mod.json` 声明，再在 Android 主线程读取 APK 清单和授权状态。已授权项返回 `granted`，APK 未声明的项返回 `not-declared`。尚未授予的运行时权限交由 Android 系统处理。Activity 销毁、世界上下文变化或引擎关闭会拒绝仍在等待的请求。
 

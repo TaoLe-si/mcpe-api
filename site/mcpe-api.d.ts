@@ -344,6 +344,14 @@ declare module "@mcpe/bridge" {
 
   /** 游戏事件载荷映射。观察事件使用 on 或 after。可取消的 before 阶段由所有监听器共同参与，任一模组取消即拒绝该动作。 */
   export interface GameEventMap {
+    /** 权威实体存储朝向写入前的可取消事件。 */
+    "entity.rotation.set.before": EntityRotationBeforePayload;
+    /** 朝向动作完成或拒绝后的实际状态事件。 */
+    "entity.rotation.set.after": EntityRotationAfterPayload;
+    /** 同一方块 aux 状态修改前的权威可取消 gate。 */
+    "world.blockData.set.before": WorldBlockDataSetBeforePayload;
+    /** aux 状态写入结算，包含原生回调后的实际当前值。 */
+    "world.blockData.set.after": WorldBlockDataSetAfterPayload;
     /** 方块 extraData 写入的异步 before gate。 */
     "world.blockExtraData.set.before": WorldBlockExtraDataSetBeforePayload;
     /** 方块 extraData 写入提交或拒绝后的事件。 */
@@ -498,6 +506,12 @@ declare module "@mcpe/bridge" {
     /** 修改 ItemEntity 服务端拾取延迟的可取消 gate 与结果事件。 */
     "entity.pickupDelay.set.before": EntityPickupDelaySetBeforePayload;
     "entity.pickupDelay.set.after": EntityPickupDelaySetAfterPayload;
+    /** 掉落物年龄写入前的可取消事件，恢复时允许实体原生年龄自然递增。 */
+    "entity.item.age.set.before": EntityItemLifetimeBeforePayload;
+    "entity.item.age.set.after": EntityItemLifetimeAfterPayload;
+    /** 掉落物寿命写入前的可取消事件，获准后提交真实原生计时配置。 */
+    "entity.item.lifetime.set.before": EntityItemLifetimeBeforePayload;
+    "entity.item.lifetime.set.after": EntityItemLifetimeAfterPayload;
     /** 删除实体的可取消 before gate 与结果事件。实体按 ID、维度和类型复核。 */
     "entity.remove.before": EntityRemoveBeforePayload;
     "entity.remove.after": EntityRemoveAfterPayload;
@@ -1561,6 +1575,61 @@ declare module "@mcpe/bridge" {
     readonly revision?: number;
   }
 
+  /** 服务端 ItemEntity 的真实运行期状态副本。 */
+  export interface EntityItemState {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly nativeDimensionId: number;
+    /** 原生或自定义掉落实体的资源 ID。 */
+    readonly type: string;
+    readonly item: ItemSnapshot;
+    /** 有符号原生年龄，正常实体 tick 增加 1，到 INT_MAX 后饱和。 */
+    readonly ageTicks: number;
+    /** 原生移除阈值。每次实体 tick 增加年龄后比较 ageTicks >= lifetimeTicks。Age 和 Lifetime 使用 Int NBT 保存。 */
+    readonly lifetimeTicks: number;
+    /** max(lifetimeTicks - ageTicks, 0)，可能超过 INT_MAX，0 在下一实体 tick 检查移除。 */
+    readonly remainingLifetimeTicks: number;
+    /** 临时玩家拾取延迟，随实体实际 tick 递减。 */
+    readonly pickupDelayTicks: number;
+    /** 原生抛出计时原值，65535 为暂停哨兵。 */
+    readonly throwTimeTicks: number;
+    /** 原生来源 EntityUniqueID 字符串，保留 0 等原始哨兵值。 */
+    readonly sourceEntityId: EntityId;
+    readonly health: number;
+    readonly tick: number;
+    readonly observedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 掉落物年龄或寿命写入前的权威状态。 */
+  export interface EntityItemLifetimeBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId?: ModId;
+    readonly operation: "item.age.set" | "item.lifetime.set";
+    /** 请求的完整整数值，具体范围由对应方法约定。 */
+    readonly ticks: number;
+    readonly previous: EntityItemState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 掉落物年龄或寿命写入的真实结算事件。初次目标预检失败时 previous 可省略。 */
+  export interface EntityItemLifetimeAfterPayload extends Omit<EntityItemLifetimeBeforePayload, "previous" | "entityInstanceId"> {
+    readonly entityInstanceId?: string;
+    readonly previous?: EntityItemState;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly reason?: string;
+    readonly current?: EntityItemState;
+    readonly tick: number;
+    readonly revision?: number;
+  }
+
   /** ItemEntity 拾取延迟门禁的紧凑状态副本。维度保留原有原生整数表示，外层 dimensionId 是 API 资源 ID。 */
   export interface EntityPickupDelayState {
     readonly dimensionId: number;
@@ -1790,7 +1859,7 @@ declare module "@mcpe/bridge" {
     readonly pickupDelayTicks?: number;
     /** 初速度各分量须为有限数且位于 -10..10。省略时使用 ItemEntity 原版随机速度。 */
     readonly velocity?: Vec3;
-    /** 掉落实体寿命 tick 数，范围 1..32767，省略时为原版 6000。只作用于新实体，不写入存档。 */
+    /** 掉落实体寿命 tick 数，范围 1..2147483647，省略时为原版 6000。使用 Int NBT 保存并在重载时恢复。 */
     readonly lifetimeTicks?: number;
   }
 
@@ -1809,7 +1878,7 @@ declare module "@mcpe/bridge" {
     readonly pickupDelayTicks: number;
     /** ItemEntity 实际初速度；未指定时为原版随机生成值。 */
     readonly velocity: Vec3;
-    /** 掉落实体运行时寿命 tick 数，省略设置时使用 6000。 */
+    /** 掉落实体实际寿命 tick 数，省略设置时使用 6000，随实体存档保留。 */
     readonly lifetimeTicks: number;
   }
 
@@ -4514,6 +4583,50 @@ declare module "@mcpe/bridge" {
     readonly authoritative?: boolean;
   }
 
+  /** 当前格的方块状态与用于延迟写入复核的实例标识，不包含方块实体内容。 */
+  export interface BlockDataState extends BlockState {
+    readonly chunkInstanceId: string;
+    readonly blockEntityId: string | null;
+    readonly blockEntityType: string | null;
+  }
+
+  export interface WorldBlockDataSetBeforePayload {
+    readonly worldId: WorldId;
+    readonly sourceModId: ModId;
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3i;
+    /** 请求的最终 aux，0..255。 */
+    readonly value: number;
+    readonly previous: BlockDataState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface WorldBlockDataSetAfterPayload extends WorldBlockDataSetBeforePayload {
+    readonly accepted: boolean;
+    /** 本次原生写入是否留下可观察的格状态变化。未进入写入时为 false，写入后目标不可读时为 null。 */
+    readonly changed: boolean | null;
+    /** 是否进入原生 setter。异常可能发生在写入与邻居副作用之后。 */
+    readonly writeInvoked: boolean;
+    readonly current: BlockDataState | null;
+    readonly reason?: string;
+  }
+
+  /** 同一方块 aux 写入的成功结算。原生邻居回调可再次改变该格，因此 current 以执行后重读为准。 */
+  export interface BlockDataMutationResult extends CommandBatchResult {
+    readonly accepted: 1;
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3i;
+    readonly value: number;
+    readonly previous: BlockDataState;
+    readonly current: BlockDataState;
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+    readonly gated: true;
+  }
+
   export interface WorldBlockExtraDataSetBeforePayload {
     readonly worldId: WorldId;
     readonly sourceModId?: ModId;
@@ -5098,7 +5211,7 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 目标维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param position 目标坐标，x/z 为 ±30000000，y 必须位于维度有效高度。 */
     /** @param item 命名空间物品描述，数量须为 1..254 且不超过物品堆叠上限。 */
-    /** @param options pickupDelayTicks 为 0..2147483647 整数，缺省为 10；velocity 每分量须为有限 -10..10 数值，省略使用原版随机初速度；lifetimeTicks 为 1..32767 整数，缺省为 6000，重载存档后恢复 6000。before gate 最多等待 20 个游戏 tick，恢复时复核区块与物品 identity；signal/timeoutMs 不取消入队操作。 */
+    /** @param options pickupDelayTicks 为 0..2147483647 整数，缺省为 10；velocity 每分量须为有限 -10..10 数值，省略使用原版随机初速度；lifetimeTicks 为 1..2147483647 整数，缺省为 6000，随实体存档保留。before gate 最多等待 20 个游戏 tick，恢复时复核区块与物品 identity；signal/timeoutMs 不取消入队操作。 */
     /** @throws INVALID_ITEM_ID、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE、ITEM_PICKUP_DELAY_OUT_OF_RANGE、INVALID_ITEM_SPAWN_OPTIONS、ITEM_LIFETIME_OUT_OF_RANGE、INVALID_ITEM_VELOCITY、ITEM_VELOCITY_OUT_OF_RANGE、CHUNK_NOT_LOADED、CHUNK_IDENTITY_CHANGED、ITEM_IDENTITY_CHANGED、ENTITY_ADD_FAILED、EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 */
     spawnItem(worldId: WorldId, dimensionId: DimensionId, position: Vec3, item: ItemDescriptor, options?: WorldItemSpawnOptions): Promise<WorldItemSpawnResult>;
     /**
@@ -5188,6 +5301,15 @@ declare module "@mcpe/bridge" {
     /** @param position 整数方块坐标，x/z ±30000000、y 0..127。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getBlockExtraData(worldId: WorldId, dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<number>;
+    /** 修改当前位置方块的 aux 状态，沿原生同 ID 写入保留现有方块实体与其内容，触发更新通知。相同 aux 成功返回 changed=false。 */
+    /** @side server。需要 world.write。before 最多等待 20 游戏 tick，复核区块、方块/定义、旧 aux 与方块实体实例。 */
+    /** @param worldId 当前连接的世界标识。 */
+    /** @param dimensionId 已创建的原版或自定义维度。 */
+    /** @param position 方块整数坐标，x/z ±30000000、y 0..127，区块须已完成加载且可写。 */
+    /** @param value 最终 aux，0..255 的整数；直接选择该 aux 的几何与原生状态。 */
+    /** @param options 兼容请求选项，不取消已排队宿主操作。world.blockData.set.before 可取消。 */
+    /** @throws BLOCK_DATA_STATE_CHANGED 等待期间目标状态或实例改变；BLOCK_DATA_NATIVE_EXCEPTION 原生回调抛错，after 中报告已发生写入及实际 current，不承诺回滚。 */
+    setBlockData(worldId: WorldId, dimensionId: DimensionId, position: Vec3i, value: number, options?: RequestOptions): Promise<BlockDataMutationResult>;
     /** 设置指定方块的 BlockSource extraData unsigned short。该值保存在区块方块数据中并按原生路径写入。 */
     /** @side both。需要 world.write；目标维度区块须已加载且可写。 */
     /** @param worldId 目标世界标识。 */
@@ -5868,6 +5990,49 @@ declare module "@mcpe/bridge" {
   }
 
   /** 设置实体每 tick 世界位移向量后的当前值结果。 */
+  /** 游戏线程中的原生存储朝向，以及骑乘规则计算后的有效朝向。 */
+  export interface EntityRotationState {
+    /** 原生 Entity.rotation，x 为俯仰角，y 为偏航角，z 固定为 0。 */
+    readonly rotation: Vec3;
+    /** Entity.getRotation() 的值，旋转乘坐者的坐骑可能附加自身朝向。 */
+    readonly effectiveRotation: Vec3;
+    /** Mob 与 Player 的头部偏航角，其他实体为 null。 */
+    readonly headYaw: number | null;
+  }
+
+  export interface EntityRotationBeforePayload {
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly sourceModId: ModId;
+    /** 请求的存储朝向，偏航角已规范到 [-180,180)。 */
+    readonly rotation: Vec3;
+    readonly previous: EntityRotationState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface EntityRotationAfterPayload extends Omit<EntityRotationBeforePayload, "previous"> {
+    /** 初次校验失败时可能尚未取得旧状态。 */
+    readonly previous?: EntityRotationState;
+    readonly current: EntityRotationState | null;
+    readonly accepted: boolean;
+    /** 只报告本次写入实际造成的存储朝向或头部角度变化。 */
+    readonly changed: boolean;
+    readonly writeInvoked: boolean;
+    readonly reason?: string;
+    readonly tick: number;
+    readonly revision: number;
+    readonly gated: boolean;
+  }
+
+  export interface EntityRotationMutationResult extends EntityRotationAfterPayload {
+    readonly previous: EntityRotationState;
+    readonly current: EntityRotationState;
+    readonly accepted: true;
+    readonly gated: true;
+  }
+
   export interface EntityVelocityMutationResult {
     readonly accepted: true;
     readonly worldId: WorldId;
@@ -5934,6 +6099,16 @@ declare module "@mcpe/bridge" {
     readonly authoritative: true;
     readonly tick: number;
     readonly revision: number;
+  }
+
+  /** 掉落物年龄或寿命写入成功后的真实结算。设置年龄或寿命不立即移除实体，原生下一 tick 继续检查到期。 */
+  export interface EntityItemLifetimeMutationResult extends EntityItemLifetimeBeforePayload {
+    readonly accepted: true;
+    readonly changed: boolean;
+    readonly current: EntityItemState;
+    readonly tick: number;
+    readonly revision: number;
+    readonly gated: true;
   }
 
   /** 设置 ItemEntity 服务端拾取延迟后的结果。该状态不写入实体存档或单独发包同步。 */
@@ -6701,6 +6876,13 @@ declare module "@mcpe/bridge" {
   };
 
   export interface GameEntityApi {
+    /** 设置 Entity 存储朝向，并将 Mob/Player 头部偏航角对齐请求值。@side server。需要 world.write，使用 entity.rotation.set.before/after。 */
+    /** @param worldId 当前权威世界的稳定标识。 */
+    /** @param entityId 实体或玩家的十进制唯一 ID。 */
+    /** @param dimensionId 实体当前所在的已创建维度资源 ID。 */
+    /** @param rotation 角度向量，x 为 -90..90 俯仰角，y 为有限偏航角并规范到 [-180,180)，z 必须为 0。设置的是存储朝向，坐骑可能影响有效朝向。 */
+    /** @param options 调用选项，signal/timeoutMs 不会取消已入队操作。before 最多等待 20 游戏 tick，重验实例、区块及原朝向与头部角度。 */
+    setRotation(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, rotation: Vec3, options?: RequestOptions): Promise<EntityRotationMutationResult>;
     /** 读取实体完整标签集合。@side both。需要 world.read，Player 也支持。 */
     /** @param worldId 当前连接世界的标识。 */
     /** @param entityId 实体十进制唯一 ID。 */
@@ -6970,7 +7152,30 @@ declare module "@mcpe/bridge" {
     /** @param options entity.velocity.set.before 可取消，gate 恢复时复核旧速度。 */
     /** @throws INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、VELOCITY_OUT_OF_RANGE、ENTITY_STATE_CHANGED、EVENT_GATE_TIMEOUT、EVENT_GATE_CANCELED、EVENT_GATE_STALE。 */
     setVelocity(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>;
-    /** 设置 ItemEntity 在服务端的拾取延迟。值按服务端 tick 递减，等待 gate 时也会自然减少。 */
+    /** 读取活动 ItemEntity 的完整物品、年龄、寿命、拾取延迟、来源及健康值副本。 */
+    /** @side server。需要 world.read，目标区块须已加载。新版客户端等待权威移除包，旧客户端可能按默认 6000 提前消失。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 掉落物十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param options 兼容调用选项，已入队的游戏线程读取由世界生命周期结算。 */
+    getItemState(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityItemState>;
+    /** 设置原生掉落物年龄，按实体实际递增累计重验旧态。达到寿命后由下一原生 tick 移除。 */
+    /** @side server。需要 world.write，经过 entity.item.age.set.before/after，Age 使用 Int NBT 保存并兼容旧 Short。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 掉落物十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param ticks -2147483648..2147483647 的整数，允许负年龄。 */
+    /** @param options before 可取消，20 游戏 tick 超时拒绝，普通 signal/timeoutMs 不取消入队操作。 */
+    setItemAgeTicks(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, ticks: number, options?: RequestOptions): Promise<EntityItemLifetimeMutationResult>;
+    /** 设置原生掉落物寿命阈值，提交前复核实际年龄推进、计时变更代数、完整物品及原实体和可写区块。 */
+    /** @side server。需要 world.write，经过 entity.item.lifetime.set.before/after，Lifetime 使用 Int NBT 保存。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 掉落物十进制 EntityUniqueID。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param ticks 0..2147483647 的整数，年龄达到此阈值后在原生 tick 移除。显式负年龄仍须先递增到阈值。 */
+    /** @param options before 可取消，20 游戏 tick 超时拒绝，普通 signal/timeoutMs 不取消入队操作。 */
+    setItemLifetimeTicks(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, ticks: number, options?: RequestOptions): Promise<EntityItemLifetimeMutationResult>;
+    /** 设置 ItemEntity 在服务端的拾取延迟。值按实体实际 tick 递减，等待 gate 时也会自然减少。 */
     /** @side server。需要 world.write；该值不持久化且不单独网络同步。 */
     /** @param worldId 世界标识。 */
     /** @param entityId ItemEntity 十进制 EntityUniqueID。 */
@@ -9649,10 +9854,10 @@ declare module "@mcpe/bridge" {
     type<T extends JavaObject = JavaObject>(className: string): Promise<JavaClass<T>>;
   }
 
-  /** 公开 Java 和 Android Java API 的异步桥接。普通 bridge 请求的 signal/timeoutMs 当前不取消已提交操作。 */
+  /** 公开 Java 和 Android Java API 的异步桥接。文件读写、网络连接、进程启动、反射和 Native 加载按实际目标继续检查 fs.read/fs.write/network.connect/process.spawn/java.reflection/native.call。已安装 Dex/Native 属于同进程可信代码。普通 bridge 请求的 signal/timeoutMs 当前不取消已提交操作。 */
   export interface JavaApi {
     /** @side both。限 Android 且宿主 Java loader 可用。按调用方清单和当前世界上下文校验执行侧，类解析本身不按 Android 类名划分执行侧。Android.getActivity 与 Android.ui.call 另需客户端表面。 */
-    /** 解析宿主公开类。需要 java.call。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。 */
+    /** 以非初始化方式解析 Java 类。需要 java.call。非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。 */
     /** @permission 需要 java.call。 */
     /** @param className Java 完整类名。 */
     type<T extends JavaObject = JavaObject>(
@@ -9666,7 +9871,7 @@ declare module "@mcpe/bridge" {
     library(libraryId: LibraryId): JavaLibraryLoader;
     /** 公开成员反射描述 API，需要 java.reflection。 */
     readonly reflect: JavaReflectionApi;
-    /** 读取 Java 对象的公开实例字段。需要 java.call。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
+    /** 读取 Java 对象的公开实例字段。需要 java.call，资源对象另按实际类型核对高风险能力。宿主管理成员拒绝访问。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
     /** @permission 需要 java.call。 */
     /** @param target Java 对象句柄。 */
     /** @param memberName 字段名称。 */
@@ -9686,7 +9891,7 @@ declare module "@mcpe/bridge" {
       memberName: string,
       options?: JavaCallOptions
     ): Promise<T>;
-    /** 调用首个参数匹配的公开实例或静态方法。需要 java.call。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
+    /** 调用首个参数匹配的公开实例或静态方法。需要 java.call。文件、网络、进程、反射和 load/loadLibrary 在执行前检查对应能力。Method.invoke/Constructor.newInstance/Field/可追溯 MethodHandle 继续核对实际目标，无法核验的句柄组合拒绝。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
     /** @permission 需要 java.call。 */
     /** @param target Java 对象或类句柄。 */
     /** @param methodName 方法名称。 */
@@ -9698,7 +9903,7 @@ declare module "@mcpe/bridge" {
       args?: readonly JavaValue[],
       options?: JavaCallOptions
     ): Promise<T>;
-    /** 构造公开 Java 对象。需要 java.call。 */
+    /** 构造公开 Java 对象。需要 java.call，文件流、Socket 等构造器另需对应高风险能力。动态 ClassLoader/字节码定义须使用清单声明的可信 Dex 路径。 */
     /** @permission 需要 java.call。 */
     /** @param type Java 类句柄。 */
     /** @param args 构造函数参数。 */
@@ -9735,7 +9940,7 @@ declare module "@mcpe/bridge" {
   /** Android 主线程 UI 调度 API。普通 UI bridge 请求的 signal/timeoutMs 当前仅保留兼容形状。 */
   export interface AndroidUiApi {
     /** @side client。Android 构建已接入，服务端调用返回 CLIENT_ONLY_API。 */
-    /** 在 Android UI 线程调用公开方法，需 java.call。JS Promise 完成回调回到 Node 线程。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
+    /** 在 Android UI 线程调用公开方法，需 java.call。UI Runnable 显式携带本次能力副本，执行前按实际目标核对高风险能力。JS Promise 完成回调回到 Node 线程。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
     /** @permission 需要 java.call。 */
     /** @param target Activity 或其他 UI Java 对象。 */
     /** @param methodName 方法名称。 */
@@ -10391,7 +10596,7 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 目标维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param position 掉落位置，所在区块必须已加载且可写。 */
     /** @param item 命名空间物品，数量须不超过单堆 254 和物品最大堆叠数。 */
-    /** @param options pickupDelayTicks 为 0..2147483647 整数，省略为 10；velocity 每分量须为有限 -10..10 数值，省略使用原版随机初速度；lifetimeTicks 为 1..32767 整数，省略为 6000，重载存档后恢复 6000。before gate 最多等待 20 个游戏 tick；signal/timeoutMs 不取消入队操作。 */
+    /** @param options pickupDelayTicks 为 0..2147483647 整数，省略为 10；velocity 每分量须为有限 -10..10 数值，省略使用原版随机初速度；lifetimeTicks 为 1..2147483647 整数，省略为 6000，随实体存档保留。before gate 最多等待 20 个游戏 tick；signal/timeoutMs 不取消入队操作。 */
     spawnItem(dimensionId: DimensionId, position: Vec3, item: ItemDescriptor, options?: WorldItemSpawnOptions): Promise<WorldItemSpawnResult>;
     /** @side both。需要 world.read。读取已创建维度的元数据值副本，可传内建 ID 或当前世界目录中的自定义命名空间 ID。 */
     /** @param dimensionId 非空维度标识。非法值以 TypeError 拒绝。 */
@@ -10420,6 +10625,13 @@ declare module "@mcpe/bridge" {
     /** @param position 目标位置，具体整数或小数及高度边界见本方法说明。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getBlockExtraData(dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<number>;
+    /** 修改同一方块的 aux，保留当前方块实体与内容；结果 current 是原生回调后的真实状态，相同 aux 为成功空操作。 */
+    /** @side server。需要 world.write，world.blockData.set.before 可取消，20 游戏 tick 超时。 */
+    /** @param dimensionId 已创建的原版或自定义维度。 */
+    /** @param position 方块整数坐标，x/z ±30000000、y 0..127，区块须已加载且可写。 */
+    /** @param value 0..255 的最终 aux，非法值由包装器抛出 RangeError。 */
+    /** @param options 请求选项，不取消已排队宿主操作。 */
+    setBlockData(dimensionId: DimensionId, position: Vec3i, value: number, options?: RequestOptions): Promise<BlockDataMutationResult>;
     /** 设置方块附加数据 0..65535，需可写区块并经过可取消 gate。 */
     /** @param dimensionId 目标当前所在维度，支持内建或已创建的自定义维度。 */
     /** @param position 目标位置，具体整数或小数及高度边界见本方法说明。 */
@@ -10604,6 +10816,11 @@ declare module "@mcpe/bridge" {
 
   /** 实体面向对象包装，只保存冻结的世界和实体标识值，不持有游戏对象指针。每次调用由宿主在游戏线程重新校验当前世界与实体，游戏命令队列不设容量上限。普通宿主请求当前不会根据 signal/timeoutMs 中断已入队操作。 */
   export interface Entity {
+    /** 设置存储朝向及 Mob/Player 头部偏航角。@side server。需要 world.write，使用 entity.rotation.set.before/after。Player 继承并要求显式稳定 ID。 */
+    /** @param dimensionId 实体当前所在的已创建维度资源 ID。 */
+    /** @param rotation x 为 -90..90 俯仰角，y 为有限偏航角，z 固定为 0。坐骑可以附加有效朝向。 */
+    /** @param options 调用选项，signal/timeoutMs 不会取消已入队操作。 */
+    setRotation(dimensionId: DimensionId, rotation: Vec3, options?: RequestOptions): Promise<EntityRotationMutationResult>;
     /** 读取标签集合。@side both。需要 world.read。Player 继承此方法并使用显式稳定 ID。 */
     /** @param dimensionId 实体当前所在的已创建内建或自定义维度。 */
     /** @param options 调用选项，signal/timeoutMs 不取消已入队请求。 */
@@ -10784,6 +11001,23 @@ declare module "@mcpe/bridge" {
     /** @param velocity 有限的 x/y/z 世界位移向量，每分量绝对值不超过 10。 */
     /** @param options before gate 会复核执行前速度，可取消。 */
     setVelocity(dimensionId: DimensionId, velocity: Vec3, options?: RequestOptions): Promise<EntityVelocityMutationResult>;
+    /** 读取此句柄对应的服务端掉落物真实物品、年龄、寿命和拾取状态。 */
+    /** @side server。需要 world.read，目标必须为已加载活动 ItemEntity。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param options 兼容调用选项，读取在游戏线程完成。 */
+    getItemState(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityItemState>;
+    /** 修改此掉落物的有符号原生年龄，实际结果由 entity.item.age.set.before/after 结算，使用 Int NBT 保存。 */
+    /** @side server。需要 world.write。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param ticks -2147483648..2147483647 的整数，达到寿命后由下一原生 tick 移除。 */
+    /** @param options before 可取消，允许自然年龄推进并复核旧态，20 游戏 tick 超时拒绝。 */
+    setItemAgeTicks(dimensionId: DimensionId, ticks: number, options?: RequestOptions): Promise<EntityItemLifetimeMutationResult>;
+    /** 修改此掉落物的原生寿命阈值，实际结果由 entity.item.lifetime.set.before/after 结算，使用 Int NBT 保存。 */
+    /** @side server。需要 world.write。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param ticks 0..2147483647 的整数，小于等于当前年龄时由下一原生 tick 移除。负年龄仍须先递增到阈值。 */
+    /** @param options before 可取消，允许自然年龄推进并复核旧态，20 游戏 tick 超时拒绝。 */
+    setItemLifetimeTicks(dimensionId: DimensionId, ticks: number, options?: RequestOptions): Promise<EntityItemLifetimeMutationResult>;
     /** @side server。需要 world.write；调整 ItemEntity 的服务器拾取延迟，该值随实体实际 tick 递减，不持久化也不单独同步。 */
     /** @param dimensionId 实体当前维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param ticks 非负整数，范围 0..2147483647。 */

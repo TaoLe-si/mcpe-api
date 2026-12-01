@@ -59,6 +59,33 @@ const program = ts.createProgram([
   path.join(root, "site/mcpe-mod-schema.d.ts"),
   ...examples.keys(),
 ], options, host);
+let documentedParameters = 0;
+for (const relative of ["site/mcpe-api.d.ts", "site/mcpe-mod-schema.d.ts"]) {
+  const declaration = program.getSourceFile(path.join(root, relative));
+  if (!declaration) throw new Error("Cannot read declaration " + relative);
+  function checkParameters(node) {
+    if (ts.isMethodSignature(node) || ts.isConstructSignatureDeclaration(node)
+        || ts.isConstructorTypeNode(node)) {
+      const owner = ts.isConstructorTypeNode(node) ? node.parent : node;
+      const tags = (owner.jsDoc || []).flatMap(doc => Array.from(doc.tags || []))
+        .filter(tag => tag.tagName.text === "param");
+      for (const parameter of node.parameters) {
+        const name = parameter.name.getText(declaration);
+        const tag = tags.find(candidate => candidate.name?.getText(declaration) === name);
+        const comment = typeof tag?.comment === "string" ? tag.comment
+          : (tag?.comment || []).map(part => part.text).join("");
+        if (!/[\u3400-\u9fff]/.test(comment)) {
+          const line = declaration.getLineAndCharacterOfPosition(parameter.getStart(declaration)).line + 1;
+          failures.push(relative + " line " + line + " missing Chinese @param " + name);
+        } else {
+          documentedParameters++;
+        }
+      }
+    }
+    ts.forEachChild(node, checkParameters);
+  }
+  checkParameters(declaration);
+}
 for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
   const file = diagnostic.file;
   const owner = file ? owners.get(path.normalize(file.fileName)) : undefined;
@@ -74,4 +101,5 @@ if (failures.length) {
   process.exitCode = 1;
 } else {
   console.log(entries.length + " unique API entries have examples that pass strict TypeScript checking.");
+  console.log(documentedParameters + " method and constructor parameters have Chinese @param documentation.");
 }
