@@ -35,6 +35,7 @@ declare module "@mcpe/mod-manifest" {
     readonly dependencies?: Readonly<Record<ModId, SemVerRange>>;
     readonly optionalDependencies?: Readonly<Record<ModId, SemVerRange>>;
     readonly load?: LoadOrder;
+    /** 声明后默认启用。自定义属性定义需要 registry.attribute，读取实体属性需要 world.read，附加/移除/修改需要 world.write。结构复制其他模组 ModData 另需 world.modData.readAny（捕获）和 world.modData.writeAny（放置）。 */
     readonly permissions?: readonly string[];
     readonly libraries?: readonly LibraryDeclaration[];
     readonly libraryDependencies?: readonly LibraryDependency[];

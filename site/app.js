@@ -15,6 +15,14 @@ const categories = {
   runtime: "运行时",
 };
 const serverOnlyApis = new Set([
+  "Game.entity.extinguish",
+  "mcpe.Entity.extinguish",
+  "Game.entity.primeExplosion",
+  "mcpe.Entity.primeExplosion",
+  "Game.entity.setExplosionFuseTicks",
+  "mcpe.Entity.setExplosionFuseTicks",
+  "Game.entity.setCreeperPowered",
+  "mcpe.Entity.setCreeperPowered",
   "Game.entity.changeDimension",
   "mcpe.Entity.changeDimension",
   "Game.entity.startRiding",
@@ -205,6 +213,150 @@ const apiEntries = [
     async: "异步 · server only",
     errors: "需要 world.write，复用 Game.entity.changeDimension 的整组预检与20游戏tick门禁。自然位置或关系变化也可能导致 ENTITY_TRANSFER_STATE_CHANGED。Player 句柄返回 PLAYER_TARGET_REQUIRES_PLAYER_API，目标维度区块须已加载。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst cows = await world.queryEntities({ type: \"minecraft:cow\", limit: 256 });\nconst cow = cows.find(entity => entity.dimensionId === \"overworld\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst target = players.find(entity => entity.dimensionId === \"nether\");\nevents.before(\"entity.dimension.change.before\", event => {\n  if (event.data.members.some(member => member.type === \"example:protected\")) event.cancel(\"protected-member\");\n});\nif (cow && target) {\n  const result = await world.entity(cow.id).changeDimension(cow.dimensionId, target.dimensionId, target.position, { relations: \"detach\" });\n  console.log(result.entityId, result.toDimensionId, result.members.length);\n}",
+  },
+  {
+    id: "Game.entity.setCreeperPowered",
+    category: "game",
+    side: "server",
+    signature: "Game.entity.setCreeperPowered(worldId, entityId, dimensionId, powered, options?): Promise<EntityCreeperPoweredMutationResult>",
+    description: "调用原生Creeper充能setter设置或清除充能标志，支持以Creeper为基础的自定义实体。before保存完整原生点燃/膨胀/充能状态，恢复后核对实例、组件、变更代次、配置、维度与区块。合法自然膨胀继续推进，等待期间另一次点燃、充能变更或载入会拒绝。成功立即同步实体metadata，current报告实际powered和按原生2倍系数计算的power，原值相同返回changed=false。",
+    returns: "Promise<EntityCreeperPoweredMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要world.write。其他类型返回ENTITY_CREEPER_REQUIRED，等待期间变更返回ENTITY_EXPLOSION_STATE_CHANGED。before可取消，20游戏tick超时拒绝，实体已爆炸或移除会按不可用拒绝。",
+    example: 'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [creeper] = await Game.entity.query(connection.worldId, { type: "minecraft:creeper", limit: 1 });\nif (creeper) {\n  const result = await Game.entity.setCreeperPowered(connection.worldId, creeper.id, creeper.dimensionId, true);\n  console.log(result.changed, result.current.powered, result.current.power);\n}',
+  },
+  {
+    id: "mcpe.Entity.setCreeperPowered",
+    category: "oop",
+    side: "server",
+    signature: "entity.setCreeperPowered(dimensionId, powered, options?): Promise<EntityCreeperPoweredMutationResult>",
+    description: "通过实体值句柄设置或清除Creeper充能。复用过程式接口的可取消门禁、自然膨胀判定、原生状态代次和metadata同步。成功返回实际充能与爆炸状态，重复设置同值返回changed=false。",
+    returns: "Promise<EntityCreeperPoweredMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要world.write，错误与过程式接口一致。非布尔powered在OOP层同步抛出TypeError。",
+    example: 'const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error("WORLD_NOT_CONNECTED");\nconst [creeper] = await world.queryEntities({ type: "minecraft:creeper", limit: 1 });\nif (creeper) {\n  const result = await world.entity(creeper.id).setCreeperPowered(creeper.dimensionId, false);\n  console.log(result.changed, result.current.powered);\n}',
+  },
+  {
+    id: "events.entityCreeperPowered",
+    category: "events",
+    side: "server",
+    signature: 'events.before("entity.creeper.powered.set.before", listener) / events.after("entity.creeper.powered.set.after", listener)',
+    description: "检查模组API发起的Creeper充能写入。before含powered请求与previous实际原生状态，允许取消。after观察accepted、changed和成功后的current，后续原生爆炸继续按实际充能状态计算。",
+    returns: "before可取消该次充能变更，after只观察实际结果。",
+    thread: "Node回调，游戏线程异步复核后提交",
+    async: "before可取消，after观察",
+    errors: "20游戏tick未决或原生状态变化时拒绝提交。",
+    example: 'events.before("entity.creeper.powered.set.before", event => {\n  if (event.data.powered && event.data.previous.primed) event.cancel("already ignited");\n});\nevents.after("entity.creeper.powered.set.after", event => {\n  if (event.data.accepted) console.log(event.data.changed, event.data.current?.power);\n});',
+  },
+  {
+    id: "Game.entity.setExplosionFuseTicks",
+    category: "game",
+    side: "server",
+    signature: "Game.entity.setExplosionFuseTicks(worldId, entityId, dimensionId, ticks|null, options?): Promise<EntityExplosionFuseMutationResult>",
+    description: "设置已存在TNT或TNT矿车的原生剩余引信，支持对应原生基础类型的自定义实体。ticks为0..2147483647整数，从before获准后的实际提交时开始计算；null解除点燃并停止倒计时，0在下一原生tick起爆。保留原生初始引信时长，解除后primeExplosion会按该时长重新点燃。矿车新点燃保留原生声音与免火设置，解除恢复点燃前免火状态。等待期间真实原生倒计时允许继续，实例、组件、配置或点燃代次变化会拒绝。结果current报告实际状态。Fuse/FuseLength以int存档，兼容旧byte Fuse。",
+    returns: "Promise<EntityExplosionFuseMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要world.write。Creeper返回ENTITY_EXPLOSION_FUSE_UNSUPPORTED，其他实体返回ENTITY_EXPLOSION_UNSUPPORTED，状态变化返回ENTITY_EXPLOSION_STATE_CHANGED。新协商客户端通过bit16/packet73同步剩余与解除，旧客户端保留原生表现，自定义引信视觉可能与服务端不同。before可取消，20游戏tick超时拒绝。",
+    example: 'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst entities = await Game.entity.query(connection.worldId, { limit: 128 });\nconst tnt = entities.find(entity => entity.explosion?.kind === "tnt");\nif (tnt) {\n  const result = await Game.entity.setExplosionFuseTicks(connection.worldId, tnt.id, tnt.dimensionId, 200);\n  console.log(result.changed, result.current.remainingFuseTicks);\n}',
+  },
+  {
+    id: "mcpe.Entity.setExplosionFuseTicks",
+    category: "oop",
+    side: "server",
+    signature: "entity.setExplosionFuseTicks(dimensionId, ticks|null, options?): Promise<EntityExplosionFuseMutationResult>",
+    description: "通过实体值句柄修改TNT或TNT矿车的实际剩余引信。复用过程式接口的可取消门禁、原生计时/变更代次复核、整数存档和协商客户端同步。null解除点燃，0下一原生tick起爆，Creeper膨胀使用其独立原生流程。",
+    returns: "Promise<EntityExplosionFuseMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要world.write，错误与过程式接口相同。ticks必须为null或0..2147483647整数，OOP输入不符时同步抛出RangeError。旧端自定义引信视觉可能与权威结算不同。",
+    example: 'const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error("WORLD_NOT_CONNECTED");\nconst entities = await world.queryEntities({ limit: 128 });\nconst minecart = entities.find(entity => entity.explosion?.kind === "tntMinecart");\nif (minecart) {\n  const result = await world.entity(minecart.id).setExplosionFuseTicks(minecart.dimensionId, null);\n  console.log(result.changed, result.current.primed, result.current.fireImmune);\n}',
+  },
+  {
+    id: "events.entityExplosionFuse",
+    category: "events",
+    side: "server",
+    signature: 'events.before("entity.explosion.fuse.set.before", listener) / events.after("entity.explosion.fuse.set.after", listener)',
+    description: "检查模组API修改TNT或TNT矿车剩余引信。before含fuseTicks请求值和previous完整原生引信状态，null表示解除点燃。after只观察accepted、changed和成功后的current；后续伤害、方块破坏和连锁爆炸由原生世界tick实际执行。",
+    returns: "before可取消该次引信修改，after报告实际提交结果。",
+    thread: "Node回调，游戏线程异步复核后提交",
+    async: "before可取消，after观察",
+    errors: "门禁超时或状态变更分别按EVENT_GATE_*、ENTITY_EXPLOSION_STATE_CHANGED拒绝。",
+    example: 'events.before("entity.explosion.fuse.set.before", event => {\n  if (event.data.fuseTicks === 0) event.cancel("instant fuse disabled");\n});\nevents.after("entity.explosion.fuse.set.after", event => {\n  if (event.data.accepted) console.log(event.data.changed, event.data.current?.remainingFuseTicks);\n});',
+  },
+  {
+    id: "Game.entity.primeExplosion",
+    category: "game",
+    side: "server",
+    signature: "Game.entity.primeExplosion(worldId, entityId, dimensionId, options?): Promise<EntityExplosionPrimeMutationResult>",
+    description: "点燃已存在且活动的 PrimedTnt、MinecartTNT 或 Creeper，支持这些基础原生类型的自定义实体。TNT 调用组件 triggerFuse，TNT矿车调用 primeFuse 保留免火设置、声音和点燃事件，Creeper 调用 _ignite 后继续原生30 tick膨胀流程。before允许取消，恢复时重验实体/组件实例、变更代次、维度、区块和爆炸配置。等待期间原生引信倒计时与Creeper AI膨胀可继续，点燃或充能配置变化会拒绝。已点燃时返回changed=false并保留剩余时长。Creeper primed 表示强制点燃，AI自主膨胀另由swellTicks/swellDirection报告。",
+    returns: "Promise<EntityExplosionPrimeMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.write。其他实体返回ENTITY_EXPLOSION_UNSUPPORTED，引信或配置损坏返回ENTITY_EXPLOSION_STATE_INVALID，等待期间变更返回ENTITY_EXPLOSION_STATE_CHANGED。before可取消，20游戏tick超时拒绝，已在等待期间爆炸或移除会按实体不可用拒绝。",
+    example: 'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [creeper] = await Game.entity.query(connection.worldId, { type: "minecraft:creeper", limit: 1 });\nif (creeper) {\n  const result = await Game.entity.primeExplosion(connection.worldId, creeper.id, creeper.dimensionId);\n  console.log(result.changed, result.current.primed, result.current.remainingFuseTicks);\n}',
+  },
+  {
+    id: "mcpe.Entity.primeExplosion",
+    category: "oop",
+    side: "server",
+    signature: "entity.primeExplosion(dimensionId, options?): Promise<EntityExplosionPrimeMutationResult>",
+    description: "让实体句柄指向的 TNT、TNT矿车或 Creeper 使用其原生点燃入口。复用 Game.entity.primeExplosion 的类型、维度、区块、自然计时和变更代次复核，成功返回实际爆炸组件或Creeper膨胀状态。重复点燃成功返回changed=false。",
+    returns: "Promise<EntityExplosionPrimeMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要world.write。错误及20游戏tick门禁与过程式接口一致，EntitySnapshot.explosion可用于预先检查支持类型。",
+    example: 'const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error("WORLD_NOT_CONNECTED");\nconst entities = await world.queryEntities({ limit: 128 });\nconst minecart = entities.find(entity => entity.explosion?.kind === "tntMinecart");\nif (minecart) {\n  const result = await world.entity(minecart.id).primeExplosion(minecart.dimensionId);\n  console.log(result.changed, result.current.kind, result.current.remainingFuseTicks);\n}',
+  },
+  {
+    id: "events.entityExplosionPrime",
+    category: "events",
+    side: "server",
+    signature: 'events.before("entity.explosion.prime.before", listener) / events.after("entity.explosion.prime.after", listener)',
+    description: "检查模组API发起的三类原生爆炸实体点燃。before提供previous的kind、primed、剩余进度、初始时长、强度及起火配置，Creeper另有膨胀与充能字段。after观察accepted、changed和成功后的current，表示该次点燃提交结果。实际后续爆炸沿原生世界结算。",
+    returns: "before可取消该次API点燃，after只观察真实结果。",
+    thread: "Node回调，游戏线程异步复核后提交",
+    async: "before可取消，after观察",
+    errors: "门禁超时或状态变化按EVENT_GATE_* / ENTITY_EXPLOSION_STATE_CHANGED拒绝。",
+    example: 'events.before("entity.explosion.prime.before", event => {\n  if (event.data.previous.kind === "creeper" && event.data.previous.powered) event.cancel("charged creeper protected");\n});\nevents.after("entity.explosion.prime.after", event => {\n  if (event.data.accepted) console.log(event.data.changed, event.data.current?.remainingFuseTicks);\n});',
+  },
+  {
+    id: "Game.entity.extinguish",
+    category: "game",
+    side: "server",
+    signature: "Game.entity.extinguish(worldId, entityId, dimensionId, options?): Promise<EntityExtinguishMutationResult>",
+    description: "调用原生熄灭入口，将活动 Entity（含玩家）的燃烧 tick 和燃烧同步标志清零。before 保存实际燃烧状态，异步等待后复核宿主/世界代数、实体实例/类型、当前维度和区块实例。普通自然倒计时和免火实体每次减少4 tick的过程可以继续，重新点燃、环境熄灭、载入或相关身份变更会拒绝。成功同步实体数据并返回真实 changed/current，已熄灭实体可成功返回 changed=false。后续环境与原生逻辑仍可再次点燃。",
+    returns: "Promise<EntityExtinguishMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.write。ENTITY_FIRE_STATE_CHANGED 表示等待期间出现非自然倒计时变化。实体失效、区块不可写/未加载、维度不符与玩家过维度分别返回 ENTITY_NOT_AVAILABLE、CHUNK_NOT_LOADED、ENTITY_DIMENSION_MISMATCH、PLAYER_NOT_AVAILABLE。before 可取消，20游戏tick超时拒绝。",
+    example: 'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst entities = await Game.entity.query(connection.worldId, { limit: 32 });\nconst target = entities.find(entity => entity.onFire);\nif (target) {\n  const result = await Game.entity.extinguish(connection.worldId, target.id, target.dimensionId);\n  console.log(result.changed, result.current.remainingFireTicks, result.current.onFire);\n}',
+  },
+  {
+    id: "mcpe.Entity.extinguish",
+    category: "oop",
+    side: "server",
+    signature: "entity.extinguish(dimensionId, options?): Promise<EntityExtinguishMutationResult>",
+    description: "通过实体值句柄调用原生熄灭，支持活动玩家。复用 Game.entity.extinguish 的可取消门禁、自然倒计时判定、实例/维度/区块复核和实际结果。句柄保存世界与实体标识，每次提交重新查找实例。",
+    returns: "Promise<EntityExtinguishMutationResult>",
+    thread: "Node -> 游戏线程 -> Node before -> 游戏线程 -> Node after",
+    async: "异步 · server only",
+    errors: "需要 world.write，错误与过程式接口一致。entity.fire.extinguish.before 可取消，后续世界环境可重新点燃。",
+    example: 'const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error("WORLD_NOT_CONNECTED");\nconst entities = await world.queryEntities({ limit: 32 });\nconst target = entities.find(entity => entity.onFire);\nif (target) {\n  const result = await world.entity(target.id).extinguish(target.dimensionId);\n  console.log(result.changed, result.current.remainingFireTicks);\n}',
+  },
+  {
+    id: "events.entityFireExtinguish",
+    category: "events",
+    side: "server",
+    signature: 'events.before("entity.fire.extinguish.before", listener) / events.after("entity.fire.extinguish.after", listener)',
+    description: "检查模组API发起的熄灭操作。before 提供 previous 的原始燃烧tick、实际着火状态与免火标志，允许取消。after 只观察 accepted、changed、实际 current 和可选 reason。自然水雨熄灭、燃烧倒计时和原版点燃继续使用原生流程。",
+    returns: "取消 before 可阻止该次 API 原生熄灭提交。",
+    thread: "Node回调，游戏线程异步复核后提交",
+    async: "before可取消，after观察",
+    errors: "门禁超时或状态复核失败返回对应 EVENT_GATE_* / ENTITY_FIRE_STATE_CHANGED。",
+    example: 'events.before("entity.fire.extinguish.before", event => {\n  if (event.data.entityId === "42") event.cancel("protected fire");\n});\nevents.after("entity.fire.extinguish.after", event => {\n  if (event.data.accepted) console.log(event.data.changed, event.data.current?.remainingFireTicks);\n});',
   },
   {
     id: "Game.entity.startRiding",
@@ -521,7 +673,7 @@ const apiEntries = [
     signature:
       "mcpe.world(worldId).entity(entityId): Entity; get(options?): Promise<EntitySnapshot | null>; getAttributes(dimensionId, options?): Promise<EntityAttributesSnapshot>; getAttribute(dimensionId, name, options?): Promise<EntityAttributeSnapshot>; getEquipment(dimensionId, options?): Promise<EntityEquipmentSnapshot>; setEquipmentSlot(dimensionId, slot, item|null, options?): Promise<EntityEquipmentMutationResult>; setAirSupply(dimensionId, airSupply, options?): Promise<EntityAirSupplyMutationResult>; setSitting(dimensionId, sitting, options?): Promise<EntitySittingMutationResult>; setAttribute(dimensionId, name, value, options?): Promise<EntityWriteResult>; setVelocity(dimensionId, velocity, options?): Promise<EntityVelocityMutationResult>; healMob(dimensionId, amount, options?): Promise<EntityHealResult>; setTarget(dimensionId, targetEntityId|null, options?): Promise<EntityTargetMutationResult>; setPersistenceRequired(dimensionId, persistent, options?): Promise<EntityPersistenceRequiredMutationResult>; setLeashHolder(dimensionId, holderEntityId|null, options?: { dropItem?: boolean }): Promise<EntityLeashHolderMutationResult>; setOwner(dimensionId, ownerPlayerId, options?): Promise<EntityOwnerMutationResult>; setItemPickupDelay(dimensionId, ticks, options?): Promise<EntityPickupDelayMutationResult>; setNameTag(dimensionId, name, options?): Promise<EntityWriteResult>; setNameTagVisible(dimensionId, visible, options?): Promise<EntityWriteResult>; setSneaking(dimensionId, sneaking, options?): Promise<EntitySneakingMutationResult>; setSprinting(dimensionId, sprinting, options?): Promise<EntitySprintingMutationResult>; setJumping(dimensionId, jumping, options?): Promise<EntityJumpingMutationResult>; setInvisible(dimensionId, invisible, options?): Promise<EntityInvisibleMutationResult>; setCanPickUpLoot(dimensionId, canPickUpLoot, options?): Promise<EntityCanPickUpLootMutationResult>; markPersistent(dimensionId, options?): Promise<PersistentEntityMutationResult>; setOnFire(dimensionId, seconds, options?): Promise<EntityWriteResult>; remove(dimensionId, options?): Promise<EntityRemovalResult>",
     description:
-      "Entity 是冻结的 worldId/entityId 值句柄，只保存标识值，不保留游戏对象指针。Mob/Player 可通过 setSneaking/setSprinting/setInvisible 修改同步状态并使用对应 before/after gate；setJumping 设置可被 AI/JumpControl 覆写的瞬时跳跃意图，不保证物理起跳。setInvisible 还会影响 nameTagVisible，非 Mob 会返回 ENTITY_NOT_MOB。setVelocity 设置有限的每 tick 世界位移向量，每轴绝对值最多 10，并触发可取消 gate；服务端用 SetEntityMotionPacket 同步。setItemPickupDelay 仅服务端 ItemEntity 可用，修改临时拾取倒计时，gate 等待期间会计入已流逝 tick，该值不写入存档或单独发包。实体快照保留 Mob target、驯服主人、骑乘关系、AgeableMob 年龄与实例生命周期字段，所有 EntityUniqueID 均为字符串值副本。getAttributes/getAttribute 返回 Mob/Player BaseAttributeMap 的值副本，setAttribute 通过 entity.attribute.set.before/after gate 写入有限且位于 min/max 范围内的属性值。remove(dimensionId) 显式要求当前维度，并由 entity.remove.before/after gate 复核目标维度与实体类型后删除。",
+      "Entity 是冻结的 worldId/entityId 值句柄，只保存标识值，不保留游戏对象指针。Mob/Player 可通过 setSneaking/setSprinting/setInvisible 修改同步状态并使用对应 before/after gate；setJumping 设置可被 AI/JumpControl 覆写的瞬时跳跃意图，不保证物理起跳。setInvisible 还会影响 nameTagVisible，非 Mob 会返回 ENTITY_NOT_MOB。setVelocity 设置有限的每 tick 世界位移向量，每轴绝对值最多 10，并触发可取消 gate；服务端用 SetEntityMotionPacket 同步。setItemPickupDelay 仅服务端 ItemEntity 可用，修改临时拾取倒计时，gate 等待期间会计入已流逝 tick，该值不写入存档或单独发包。实体快照保留 Mob target、驯服主人、骑乘关系、AgeableMob 年龄与实例生命周期字段，所有 EntityUniqueID 均为字符串值副本。getAttributes/getAttribute 返回所有 Entity 共用 BaseAttributeMap 的值副本，setAttribute 通过 entity.attribute.set.before/after gate 写入有限且位于 min/max 范围内的属性值。remove(dimensionId) 显式要求当前维度，并由 entity.remove.before/after gate 复核目标维度与实体类型后删除。",
     returns: "Entity handle / Promise results",
     thread: "Node -> 游戏队列或游戏 tick -> Node",
     async: "异步 · handle 同步创建，普通宿主调用不支持中断已入队请求",
@@ -1360,28 +1512,51 @@ const apiEntries = [
     category: "game",
     signature: "Game.world.captureStructure(worldId, dimensionId, min, max, options?): Promise<WorldStructure>",
     description:
-      "采集已加载长方体内的命名空间方块 ID 和 aux，包含空气。min 和 max 都包含在内，min 成为结构原点。Game.world.captureStructure 和 World.captureStructure 均返回相对坐标，可传给 placeStructure 或保存在模组存储中。",
+      "采集已加载长方体的完整存档式模板，包含空气、方块 ID/aux、typed 方块实体资料、容器 Items、物品 tag、自定义 CustomState、全部 ModData 与地图像素及父地图闭包。min/max 均包含，min 是模板原点。内部双箱和静态活塞连接使用相对坐标，选区外连接断开，运动活塞拒绝。地图保留像素、中心、缩放和原地理维度，模板外装饰引用断开。",
     returns: "Promise<WorldStructure>",
     thread: "游戏线程 → Node",
     async: "异步 · 双端",
     errors:
-      "需要 world.read。坐标必须是整数，x/z 为 ±30000000，y 为 0 到 127。单次最多 4096 格。区块未就绪时整次读取返回 CHUNK_NOT_LOADED。结构数据范围为方块 ID 与 aux。",
+      "需要 world.read，复制其他模组 ModData 另需显式 world.modData.readAny，缺声明拒绝且不裁剪。包含 BE 时要求权威服务端，客户端返回 STRUCTURE_BLOCK_ENTITY_AUTHORITY_REQUIRED。坐标为整数，x/z ±30000000、y 0..127，最多 4096 格。区块缺失返回 CHUNK_NOT_LOADED，运动活塞返回 STRUCTURE_MOVING_PISTON_UNSUPPORTED，缺地图返回 STRUCTURE_MAP_NOT_FOUND。",
     example:
-      'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst structure = await Game.world.captureStructure(\n  connection.worldId, "overworld", { x: 8, y: 64, z: 8 }, { x: 11, y: 67, z: 11 }\n);\nconsole.log(structure.blocks.length);',
+      'const connection = await Runtime.connection();\nif (!connection.worldId || !await Runtime.isServer()) throw new Error("SERVER_WORLD_REQUIRED");\n// 清单声明 world.read，包含其他模组资料时另声明 world.modData.readAny。\nconst structure = await Game.world.captureStructure(\n  connection.worldId, "overworld", { x: 8, y: 64, z: 8 }, { x: 11, y: 67, z: 11 }\n);\nconsole.log(structure.blocks.filter(cell => cell.blockEntity).length, structure.maps?.map(map => map.sourceMapId));\n// 若已声明 storage.write，可用 Storage.set 保存完整 typed 模板。',
   },
   {
     id: "Game.world.placeStructure",
     category: "game",
     signature: "Game.world.placeStructure(worldId, dimensionId, origin, structure, options?): Promise<WorldStructurePlacementResult>",
     description:
-      "依据原点放置稀疏结构。structure 可传采集结果、自行定义的方块数组，或通过 registerCustom(\"structure\", definition) 注册的命名空间 ID。先核验全部格子，再触发可取消的 world.structure.place.before。批准后复核区块实例与旧方块，随后按数组顺序写入。回执列出原版更新后仍与请求不符的绝对坐标。",
+      "依据原点放置完整存档式模板，支持捕获结果、自行定义的结构或注册 ID。原生 factory/load/save 在提交前核对 BE 类型、物品注册及自定义 schema，恢复后重验目标 BE 实例/内容、区块与注册资料。内部连接重定位，外链断开，地图每次分配全新 ID 组，同模板同源地图复用新 ID。before.structure 仅广播数量、范围和地图来源摘要，完整 typed NBT 与私有 ModData 保留在宿主。回执包含 blockEntitiesInstalled、mapsCreated、completed 和 mismatches。",
     returns: "Promise<WorldStructurePlacementResult>",
     thread: "游戏线程 → Node before → 游戏线程提交 → Node",
     async: "异步 · server only",
     errors:
-      "需要 world.write。每次为 1 到 4096 格，偏移不得重复。区块必须已加载且可写。等待期间目标发生变化会以 STRUCTURE_TARGET_CHANGED 拒绝整次请求。world.structure.place.after 发出结算结果，已发生的原版写入不会自动回滚。",
+      "需要 world.write，模板或覆盖目标含其他模组 ModData 时另需 world.modData.writeAny。每次1..4096格，偏移唯一，区块已加载且可写。目标BE变化返回 STRUCTURE_BLOCK_ENTITY_CHANGED，块变化返回 STRUCTURE_TARGET_CHANGED，注册变化返回 STRUCTURE_REGISTRATION_CHANGED，运动活塞拒绝。目标打开容器会关闭，同种BE替换内容，变更方块种类保留原生移除/掉落副作用。提交后异常按Promise拒绝，after.result仍给真实部分结果，已发生行为保留。",
     example:
-      "await Game.registry.registerCustom(\"structure\", {\n  id: \"example:marker\", data: { blocks: [{ offset: { x: 0, y: 0, z: 0 }, block: { id: \"minecraft:stone\" } }] }\n});\n// 示例读取玩家位置，同时声明 world.read。\nevents.once(\"player.join\", async event => {\n  const position = await Game.player.getPosition(event.worldId, event.playerId);\n  if (position.dimensionId !== 0) return;\n  const origin = { x: Math.floor(position.x), y: Math.max(0, Math.min(127, Math.floor(position.y) - 1)), z: Math.floor(position.z) };\n  const result = await Game.world.placeStructure(event.worldId, \"overworld\", origin, \"example:marker\");\n  console.log(result.changed, result.mismatches);\n});",
+      'const connection = await Runtime.connection();\nif (!connection.worldId || !await Runtime.isServer()) throw new Error("SERVER_WORLD_REQUIRED");\n// 清单声明 world.read/world.write，复制其他模组资料时另声明两项 world.modData.*Any。\nconst structure = await Game.world.captureStructure(connection.worldId, "overworld", { x: 8, y: 64, z: 8 }, { x: 11, y: 67, z: 11 });\nevents.before("world.structure.place.before", event => {\n  if (event.data.structure.bounds.min.y < 10) event.cancel("protected-range");\n});\nevents.after("world.structure.place.after", event => {\n  console.log(event.data.accepted, event.data.result?.mapsCreated, event.data.reason);\n});\nconst result = await Game.world.placeStructure(connection.worldId, "overworld", { x: 24, y: 64, z: 8 }, structure);\nconsole.log(result.completed, result.blockEntitiesInstalled, result.mismatches);',
+  },
+  {
+    id: "mcpe.World.captureStructure",
+    category: "oop",
+    signature: "world.captureStructure(dimensionId, min, max, options?): Promise<WorldStructure>",
+    description: "通过 World 值句柄捕获完整存档式模板。复用原生 save 和 typed NBT，包含容器、CustomState、受权限控制的全部 ModData 及地图数据。内部连接转相对坐标，断外链，运动活塞拒绝。",
+    returns: "Promise<WorldStructure>",
+    thread: "游戏线程 → Node 值副本",
+    async: "异步 · both，BE需权威服务端",
+    errors: "需要 world.read，其他模组 ModData 另需 world.modData.readAny。包含BE的客户端捕获明确拒绝，复用原始API的边界与加载检查。",
+    example: 'const world = await mcpe.runtime.currentWorld();\nif (!world || !await Runtime.isServer()) throw new Error("SERVER_WORLD_REQUIRED");\nconst template = await world.captureStructure("overworld", { x: 8, y: 64, z: 8 }, { x: 11, y: 67, z: 11 });\nconsole.log(template.blocks.filter(cell => cell.blockEntity), template.maps?.length ?? 0);',
+  },
+  {
+    id: "mcpe.World.placeStructure",
+    category: "oop",
+    side: "server",
+    signature: "world.placeStructure(dimensionId, origin, structure, options?): Promise<WorldStructurePlacementResult>",
+    description: "通过 World 值句柄放置完整模板。复用原生预检、摘要before和实际after，每次为地图创建新ID组，保留模板内部关系并解除外部连接。结果描述最终方块/BE匹配和真实地图创建量，原生副作用保留。",
+    returns: "Promise<WorldStructurePlacementResult>",
+    thread: "游戏线程 → Node before摘要 → 游戏线程 → Node after",
+    async: "异步 · server only",
+    errors: "需要 world.write，其他模组 ModData 另需 world.modData.writeAny。before可取消且20游戏tick超时拒绝，恢复时复核目标实体、资料、区块和注册表。提交中异常仍在after.result提供部分结算。",
+    example: 'const world = await mcpe.runtime.currentWorld();\nif (!world || !await Runtime.isServer()) throw new Error("SERVER_WORLD_REQUIRED");\nconst template = await world.captureStructure("overworld", { x: 8, y: 64, z: 8 }, { x: 11, y: 67, z: 11 });\nconst result = await world.placeStructure("overworld", { x: 24, y: 64, z: 8 }, template);\nconsole.log(result.completed, result.mapsCreated, result.blockEntitiesInstalled);',
   },
   {
     id: "mcpe.World.captureStructure",
@@ -3113,14 +3288,27 @@ const apiEntries = [
     signature:
       "Game.entity.query(worldId: WorldId, filter?: EntityFilter, options?: RequestOptions): Promise<readonly EntitySnapshot[]>",
     description:
-      "按类型和空间范围查询实体快照。宿主在游戏线程完成查询并复制实体状态 flags、eyeHeight/headHeight/ridingHeight/rideHeight、targetEntityId、isInWall、fallDistance、portalCooldownTicks/portalWaitTimeTicks、isRiding/rideEntityId、isLeashed/leashHolderEntityId、airSupply/maxAirSupply 和 Mob 状态字段，结果只含数据副本。Mob targetEntityId 是当前 Mob::getTarget() 仍可解析到存活 Mob 时的十进制 EntityUniqueID 字符串，否则为 null；非 Mob 快照不含该字段。airSupply 保留原始有符号值，溺水倒计时期间可能小于 0，300 仅是原版参考常量；标签过滤暂不支持。 dimensionId 对当前支持维度返回 overworld/nether，可直接用于同维度写入；nativeDimensionId 始终保留原生维度枚举整数。未知维度的 dimensionId 才保留数值字符串用于诊断。快照还包含 TamableAnimal 的 ownerEntityId、isRide/riderEntityIds、AgableMob 的 ageTicks（客户端为 null），以及 removed/inWorld/ticksExisted 实例状态。",
+      "按可选 dimensionId、类型和空间范围查询实体快照。显式维度必须是已创建的 overworld、nether 或自定义命名空间，省略时使用本地玩家维度，无本地玩家时使用 overworld。省略 within 时以本地玩家坐标或原点为中心，半径 64，显式维度保留相同坐标范围。无 type 时查询 Mob 分类，包含 Player，每个玩家只出现一次。minecraft:player 与原生 Player 名称均可筛选玩家，自定义类型按完整 ID 精确匹配，结果保持原生遍历顺序。快照包含名称、坐标、生命周期、骑乘/拴绳、空气值及适用的 Mob/动物字段，dimensionId 返回内建名称或自定义资源 ID，nativeDimensionId 保留原生整数。标签过滤暂不支持。",
     returns: "Promise<readonly EntitySnapshot[]>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.read。非空 tags 返回 FILTER_UNSUPPORTED: tags，非法筛选条件分别返回 INVALID_QUERY_TYPE、INVALID_QUERY_RANGE 或 INVALID_QUERY_LIMIT。limit 最大为 256，结果数量超过 limit 时返回 QUERY_LIMIT_EXCEEDED。未知实体类型返回 ENTITY_NOT_FOUND。",
+      "需要 world.read。维度字段类型或格式错误返回 INVALID_DIMENSION_ID，未知或尚未创建维度返回 DIMENSION_NOT_FOUND。非空 tags 返回 FILTER_UNSUPPORTED: tags，非法筛选条件分别返回 INVALID_QUERY_TYPE、INVALID_QUERY_RANGE 或 INVALID_QUERY_LIMIT。limit 默认为 64，合法整数 1..256，结果数量超过 limit 时返回 QUERY_LIMIT_EXCEEDED。未知原生实体类型返回 ENTITY_NOT_FOUND。",
     example:
-      'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst position = await Game.player.getPosition(connection.worldId);\nconst mobs = await Game.entity.query(connection.worldId, {\n  type: "minecraft:zombie",\n  within: { center: position, radius: 16 },\n  limit: 32\n});\nif (mobs[0]) console.log(mobs[0].nameTag, mobs[0].alive, mobs[0].onFire, mobs[0].health, mobs[0].sprinting);',
+      'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst players = await Game.entity.query(connection.worldId, {\n  dimensionId: "example:highlands",\n  type: "minecraft:player",\n  within: { center: { x: 8, y: 64, z: 8 }, radius: 32 },\n  limit: 32\n});\nfor (const player of players) console.log(player.id, player.dimensionId, player.position);',
+  },
+  {
+    id: "mcpe.World.queryEntities",
+    category: "oop",
+    side: "both",
+    signature: "world.queryEntities(filter?: EntityFilter, options?: RequestOptions): Promise<readonly EntitySnapshot[]>",
+    description: "通过 World 值句柄复用 Game.entity.query 的完整筛选。filter.dimensionId 可指定已创建自定义维度，省略时使用本地玩家维度或 overworld。无类型默认查询 Mob 分类并包含 Player，结果保持原生顺序。空间坐标和筛选参数在桥接时复制为值，读取只描述当前执行端的可见世界。",
+    returns: "Promise<readonly EntitySnapshot[]>",
+    thread: "Node → 游戏线程 → Node",
+    async: "异步 · side both",
+    permission: "world.read",
+    errors: "需要 world.read。filter 必须是对象，dimensionId 必须是非空字符串且指向已创建维度。复用原生类型/空间检查和 limit 默认 64、整数 1..256 及 QUERY_LIMIT_EXCEEDED 规则，非空 tags 尚未支持。",
+    example: 'const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error("WORLD_NOT_CONNECTED");\nconst entities = await world.queryEntities({\n  dimensionId: "example:highlands",\n  type: "example:guard",\n  within: { center: { x: 8, y: 64, z: 8 }, radius: 32 },\n  limit: 16\n});\nfor (const entity of entities) console.log(entity.id, entity.type, entity.dimensionId);',
   },
   {
     id: "Game.entity.getAttributes",
@@ -3128,12 +3316,12 @@ const apiEntries = [
     signature:
       "Game.entity.getAttributes(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityAttributesSnapshot>",
     description:
-      "在游戏线程读取 Mob/Player BaseAttributeMap 的值副本。快照包含属性当前值、范围、默认值、客户端同步标志和修改器，不暴露原生属性指针。",
+      "在游戏线程读取任意 Entity 共用 BaseAttributeMap 的值副本。快照包含属性当前值、范围、默认值、客户端同步标志和修改器，不暴露原生属性指针。",
     returns: "Promise<EntityAttributesSnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.read。实体不存在返回 ENTITY_NOT_FOUND，维度不匹配返回 ENTITY_DIMENSION_MISMATCH，不具有 BaseAttributeMap 的实体返回 ENTITY_ATTRIBUTES_UNAVAILABLE。",
+      "需要 world.read。实体不存在返回 ENTITY_NOT_FOUND，维度不匹配返回 ENTITY_DIMENSION_MISMATCH。",
     example:
       "const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [entity] = await Game.entity.query(connection.worldId, { limit: 1 });\nif (entity) {\n  const attributes = await Game.entity.getAttributes(connection.worldId, entity.id, entity.dimensionId);\n  console.log(attributes.attributes.map(attribute => [attribute.name, attribute.current]));\n}",
   },
@@ -3143,14 +3331,14 @@ const apiEntries = [
     signature:
       "Game.entity.getAttribute(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string, options?: RequestOptions): Promise<EntityAttributeSnapshot>",
     description:
-      "在游戏线程读取 Mob/Player 的单个属性快照。name 必须是原版 Attribute 注册名称。",
+      "在游戏线程读取任意 Entity 已附加的单个原生属性快照。name 使用内建 Attribute 名称或命名空间自定义属性 ID。",
     returns: "Promise<EntityAttributeSnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
     errors:
       "需要 world.read。未知实体返回 ENTITY_NOT_FOUND，属性不存在返回 ATTRIBUTE_NOT_FOUND，维度不匹配返回 ENTITY_DIMENSION_MISMATCH。",
     example:
-      "const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [player] = await Game.entity.query(connection.worldId, { type: \"minecraft:player\", limit: 1 });\nif (player) console.log(await Game.entity.getAttribute(connection.worldId, player.id, player.dimensionId, \"minecraft:generic.max_health\"));",
+      "const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [player] = await Game.entity.query(connection.worldId, { type: \"minecraft:player\", limit: 1 });\nif (player) console.log(await Game.entity.getAttribute(connection.worldId, player.id, player.dimensionId, \"generic.health\"));",
   },
   {
     id: "Game.entity.spawn",
@@ -3318,14 +3506,14 @@ const apiEntries = [
     signature:
       "Game.entity.setAttribute(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string, value: number, options?: RequestOptions): Promise<EntityWriteResult>",
     description:
-      "在游戏 tick 写入 Mob/Player BaseAttributeMap 的当前属性值。值必须是有限数并位于属性当前 min/max 范围内，写入经过 entity.attribute.set.before/after gate。",
+      "在游戏 tick 写入任意 Entity BaseAttributeMap 的当前属性值。自定义属性仅服务端可写，客户端通过协商同步观察。值必须是有限数并位于属性当前 min/max 范围内，写入经过 entity.attribute.set.before/after gate。",
     returns: "Promise<EntityWriteResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.write。属性不存在返回 ATTRIBUTE_NOT_FOUND，不具有 BaseAttributeMap 返回 ENTITY_ATTRIBUTES_UNAVAILABLE，值越界返回 ATTRIBUTE_VALUE_OUT_OF_RANGE。before 取消返回 EVENT_GATE_CANCELED，20 个游戏 tick 超时返回 EVENT_GATE_TIMEOUT。",
+      "需要 world.write。属性不存在返回 ATTRIBUTE_NOT_FOUND，值越界返回 ATTRIBUTE_VALUE_OUT_OF_RANGE。before 取消返回 EVENT_GATE_CANCELED，20 个游戏 tick 超时返回 EVENT_GATE_TIMEOUT。",
     example:
-      "const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [entity] = await Game.entity.query(connection.worldId, { limit: 1 });\nif (entity) await Game.entity.setAttribute(connection.worldId, entity.id, entity.dimensionId, \"minecraft:generic.max_health\", 40);",
+      "const { Game, Runtime } = require(\"@mcpe/api\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [entity] = await Game.entity.query(connection.worldId, { type: \"minecraft:player\", limit: 1 });\nif (entity) {\n  const attribute = await Game.entity.getAttribute(connection.worldId, entity.id, entity.dimensionId, \"generic.health\");\n  const value = Math.min(attribute.max, attribute.current + 1);\n  console.log(await Game.entity.setAttribute(connection.worldId, entity.id, entity.dimensionId, attribute.name, value));\n}",
   },
   {
     id: "Game.entity.getEffects",
@@ -3418,7 +3606,7 @@ const apiEntries = [
     signature:
       "Game.entity.addAttributeModifier(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string, modifier: EntityAttributeModifierDefinition, options?: RequestOptions): Promise<EntityAttributeModifierMutationResult>",
     description:
-      "在权威服务端向 Mob/Player 的已存在属性添加原生 AttributeModifier。modifier 包含 id/name/amount/operation/operand/serializable 六字段，id 为标准 8-4-4-4-12 UUID，大小写统一后在同一属性内必须唯一。operation 0 加值、1 按加值后的基值累加比例、2 连续乘以 1+amount。operand 0 修改 min、1 修改 max、2 修改 current 的默认基值。金额转 float 后须有限，每一步计算都拒绝非有限结果，最终 current 沿用原生 min/max 钳位。添加会依原生逻辑从默认基值重新计算，serializable 控制随属性 NBT 保存。before/after 事件为 entity.attribute.modifier.add.before/after。gate 后复核实体实例、完整属性旧值和三个原生 defaultValues，成功返回 previous/current.attribute。",
+      "在权威服务端向任意 Entity 的已存在属性添加原生 AttributeModifier。modifier 包含 id/name/amount/operation/operand/serializable 六字段，id 为标准 8-4-4-4-12 UUID，大小写统一后在同一属性内必须唯一。operation 0 加值、1 按加值后的基值累加比例、2 连续乘以 1+amount。operand 0 修改 min、1 修改 max、2 修改 current 的默认基值。金额转 float 后须有限，每一步计算都拒绝非有限结果，最终 current 沿用原生 min/max 钳位。添加会依原生逻辑从默认基值重新计算，serializable 控制随属性 NBT 保存。before/after 事件为 entity.attribute.modifier.add.before/after。gate 后复核实体实例、完整属性旧值和三个原生 defaultValues，成功返回 previous/current.attribute。",
     returns: "Promise<EntityAttributeModifierMutationResult>",
     thread: "Node -> 服务端游戏 tick 与 gate -> Node",
     async: "异步 · server only · world.write",
@@ -3434,7 +3622,7 @@ const apiEntries = [
     signature:
       "Game.entity.removeAttributeModifier(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string, modifierId: string, options?: RequestOptions): Promise<EntityAttributeModifierMutationResult>",
     description:
-      "在权威服务端按 UUID 删除 Mob/Player 的指定属性修饰器。UUID 不存在也通过 entity.attribute.modifier.remove.before/after，并成功返回 removed:false。删除存在的修饰器会按原生默认基值重新计算属性，继续检查每个中间 float，删除造成计算溢出时拒绝。gate 后复核实体实例、完整属性快照和原始默认基值。成功结果含 previous、current.attribute、modifierId、被删除的 modifier 或 null，以及 removed。原生 dirty 标记、属性同步和 delegate 行为继续生效。",
+      "在权威服务端按 UUID 删除任意 Entity 的指定属性修饰器。UUID 不存在也通过 entity.attribute.modifier.remove.before/after，并成功返回 removed:false。删除存在的修饰器会按原生默认基值重新计算属性，继续检查每个中间 float，删除造成计算溢出时拒绝。gate 后复核实体实例、完整属性快照和原始默认基值。成功结果含 previous、current.attribute、modifierId、被删除的 modifier 或 null，以及 removed。原生 dirty 标记、属性同步和 delegate 行为继续生效。",
     returns: "Promise<EntityAttributeModifierMutationResult>",
     thread: "Node -> 服务端游戏 tick 与 gate -> Node",
     async: "异步 · server only · world.write",
@@ -3513,12 +3701,12 @@ const apiEntries = [
     signature:
       "Game.entity.remove(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityRemovalResult>",
     description:
-      "在游戏线程删除指定维度的实体。请求显式提供当前 dimensionId，before gate 携带目标当前维度、实体类型与位置副本；gate 恢复时会重新定位并复核同一 Entity ID 的维度及类型，避免删除已替换的目标。成功触发原版删除与服务端同步，并派发 entity.remove.after。玩家实体不能通过此接口删除。",
+      "在游戏线程删除指定维度的实体。请求显式提供当前 dimensionId，before 携带原生实例标识、维度、类型与位置副本，提交时复核同一实例，避免误删同 ID 的替换对象。成功触发原版删除与服务端同步，再派发 entity.remove.after。world.enqueue 的 removeEntity 使用同一路径。玩家实体不能通过此接口删除。",
     returns: "Promise<EntityRemovalResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.write。参数格式错误返回 INVALID_OPERATION_ARGUMENTS，实体 ID 无法解析返回 INVALID_ENTITY_ID，实体不存在返回 ENTITY_NOT_FOUND，目标维度无效返回 DIMENSION_NOT_FOUND，维度不匹配返回 ENTITY_DIMENSION_MISMATCH，玩家不能删除返回 PLAYER_REMOVE_FORBIDDEN，不在世界/region 中返回 ENTITY_NOT_AVAILABLE。entity.remove.before 可取消，20 个游戏 tick 超时返回 EVENT_GATE_TIMEOUT；生命周期过期、gate 后实体代数/类型变化分别返回 EVENT_GATE_STALE 或 EVENT_GATE_STATE_CHANGED。",
+      "需要 world.write。参数格式错误返回 INVALID_OPERATION_ARGUMENTS，实体 ID 无法解析返回 INVALID_ENTITY_ID，实体不存在返回 ENTITY_NOT_FOUND，目标维度无效返回 DIMENSION_NOT_FOUND，维度不匹配返回 ENTITY_DIMENSION_MISMATCH，玩家不能删除返回 PLAYER_REMOVE_FORBIDDEN，不在世界/region 中返回 ENTITY_NOT_AVAILABLE。entity.remove.before 可取消，20 个游戏 tick 超时返回 EVENT_GATE_TIMEOUT；生命周期过期返回 EVENT_GATE_STALE，实例替换返回 ENTITY_STATE_CHANGED，其他目标状态变化返回 EVENT_GATE_STATE_CHANGED。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [entity] = await Game.entity.query(connection.worldId, { limit: 1 });\nif (entity) {\n  events.before("entity.remove.before", event => {\n    if (event.data.entityId === entity.id && entity.type === "minecraft:villager") event.cancel("keep villagers");\n  });\n  const result = await Game.entity.remove(connection.worldId, entity.id, entity.dimensionId);\n  console.log(result.removed, result.dimensionId, result.authoritative);\n}',
   },
@@ -3527,12 +3715,12 @@ const apiEntries = [
     category: "game",
     signature:
       "Game.entity.teleport(worldId: WorldId, entityId: EntityId, position: Vec3, options?: RequestOptions): Promise<EntityMutationResult>",
-    description: "在游戏 tick 边界移动实体，坐标和实体代数在执行前重新校验。",
+    description: "通过 entity.teleport.before/after 在同一维度移动非玩家实体。等待期间不阻塞游戏线程，提交时复核原生实例、当前位置和维度。world.enqueue 的 teleportEntity 共用此路径，并在 before 前核验显式来源维度。玩家使用 Game.player.teleport。",
     returns: "Promise<EntityMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.write。实体 ID 格式错误返回 INVALID_ENTITY_ID，实体不存在返回 ENTITY_NOT_FOUND，坐标越界返回 POSITION_OUT_OF_RANGE，命令无法排队返回 GAME_COMMAND_REJECTED。客户端本地移动不代表远程服务端已提交。",
+      "需要 world.write。实体 ID 格式错误返回 INVALID_ENTITY_ID，实体不存在返回 ENTITY_NOT_FOUND，玩家目标返回 PLAYER_TARGET_REQUIRES_PLAYER_API，坐标越界返回 POSITION_OUT_OF_RANGE。before 可取消，20 游戏 tick 超时拒绝。同 ID 实例替换返回 ENTITY_STATE_CHANGED，等待期间移动或维度改变返回 EVENT_GATE_STATE_CHANGED 或 ENTITY_DIMENSION_MISMATCH。客户端本地移动不代表远程服务端已提交。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [entity] = await Game.entity.query(connection.worldId, { limit: 1 });\nif (entity) await Game.entity.teleport(connection.worldId, entity.id, { x: 12, y: 65, z: 12 });',
   },
@@ -3882,7 +4070,7 @@ const apiEntries = [
     signature:
       "Game.registry.registerCustom(kind: string, definition: ExtensibleRegistryDefinition): Promise<RegistryResult>",
     description:
-      "登记模组内容定义。dimension 通过 data.generator 选择 overworld 或 nether 基础生成器，在世界打开时为命名空间 ID 保存稳定整型槽位，临时卸载模组后保留目录与地形，已有槽位的生成器不可更改。block_entity 配置原生方块实体状态与槽位，structure 配置手动放置的方块结构，terrain_rule 在新区块执行确定性方块替换，structure_generation 按已有的具名结构、维度、概率与高度区间在单个新区块生成。",
+      "登记模组内容定义。attribute 使用 registry.attribute，创建原生属性并支持全 Entity 附加、持久化与协商同步。dimension 通过 data.generator 选择 overworld 或 nether 基础生成器，在世界打开时为命名空间 ID 保存稳定整型槽位，临时卸载模组后保留目录与地形，已有槽位的生成器不可更改。block_entity 配置原生方块实体状态与槽位，structure 配置手动放置的方块结构，terrain_rule 在新区块执行确定性方块替换，structure_generation 按已有的具名结构、维度、概率与高度区间在单个新区块生成。",
     returns: "Promise<RegistryResult>",
     thread: "Node -> 线程安全注册表 -> Node",
     async: "异步 · server 注册 · 可扩展类型",
@@ -5450,6 +5638,84 @@ apiEntries.push(
     async: "异步 · registry.read",
     errors: "要求连接世界且声明 registry.read。别名映射到相同的规范条目。",
     example: "const definitions = await mcpe.registry.listBiomes();\nconsole.log(definitions.map(biome => `${biome.id} (${biome.name})`));"
+  }
+);
+
+apiEntries.push(
+  {
+    id: "Game.registry.registerCustom(attribute)", category: "registry", side: "server",
+    signature: 'Game.registry.registerCustom("attribute", definition: AttributeRegistryDefinition): Promise<RegistryResult>',
+    description: "注册当前模组命名空间内的原生属性。data.min/default/max 必填且为有限 float，满足 min <= default <= max。clientSyncable 与 persistent 默认 true。entityTypes 精确匹配原版命名空间类型或自定义实体 ID，省略或空数组时只显式附加。属性定义先于效果物化，效果 modifier 可引用它。所有 Entity 共用原生属性表，包含物品、载具、投射物、Mob 和 Player。",
+    returns: "Promise<RegistryResult>", thread: "Node 注册阶段 -> 原生内容初始化", async: "异步 · server only · registry.attribute",
+    errors: "需要 registry.attribute，未知权限声明会按现有清单规则拒绝。非法范围、类型列表或字段返回 ATTRIBUTE_INVALID_RANGE、ATTRIBUTE_INVALID_ENTITY_TYPES 或 ATTRIBUTE_INVALID_DEFINITION，冻结后返回 REGISTRY_FROZEN。缺定义的存档记录保留为未激活状态，重新安装后恢复。clientSyncable=true 的联机服务器要求 bit 15 协商，目录确认后才继续登录。",
+    example: 'const { Game } = require("@mcpe/api");\nawait Game.registry.registerCustom("attribute", {\n  id: "example:energy", name: "能量",\n  data: { min: 0, default: 50, max: 100, entityTypes: ["minecraft:player", "minecraft:arrow"] }\n});\n// mod.json 声明 registry.attribute，读取/修改另声明 world.read/world.write。',
+  },
+  {
+    id: "mcpe.Registry.registerCustom(attribute)", category: "oop", side: "server",
+    signature: 'mcpe.registry.registerCustom("attribute", definition: AttributeRegistryDefinition): Promise<RegistryResult>',
+    description: "通过面向对象 registry 注册原生属性。定义拥有稳定原生资源生命周期，模组停止后隐藏查找并保留仍被实体或效果引用的对象。persistent=false 时重启使用定义初值，clientSyncable=false 时属性只存在于服务端。",
+    returns: "Promise<RegistryResult>", thread: "Node 注册阶段 -> 原生内容初始化", async: "异步 · registry.attribute",
+    errors: "复用 Game.registry.registerCustom(attribute) 的命名空间、注册阶段和数值校验错误。",
+    example: 'const { mcpe } = require("@mcpe/api");\nawait mcpe.registry.registerCustom("attribute", {\n  id: "example:heat",\n  data: { min: -20, default: 0, max: 200, clientSyncable: false, persistent: false }\n});',
+  },
+  {
+    id: "Game.entity.attachAttribute", category: "game", side: "server",
+    signature: "Game.entity.attachAttribute(worldId, entityId, dimensionId, name, options?): Promise<EntityAttributeLifecycleResult>",
+    description: "向任意 Entity 附加已注册的自定义属性，初始值使用定义 default。已附加时 attached=false，保持已有状态。移除后重新附加会解除持久移除记录，未激活记录存在且有效时恢复其值。",
+    returns: "Promise<EntityAttributeLifecycleResult>，previous/current.attribute 为完整属性快照或 null，attached 表示实际新增。",
+    thread: "Node -> 游戏线程与可取消 gate -> Node", async: "异步 · server only · world.write",
+    errors: "需要 world.write，示例还需 registry.attribute/world.read。实体必须在显式维度中可用，属性必须是已注册自定义定义。恢复门禁时复核实体实例、属性附加代次和旧快照。错误包括 ATTRIBUTE_NOT_FOUND、ATTRIBUTE_ATTACH_FAILED、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH、EVENT_GATE_STATE_CHANGED。",
+    example: 'const { Game, events } = require("@mcpe/api");\nawait Game.registry.registerCustom("attribute", { id: "example:energy", data: { min: 0, default: 50, max: 100 } });\nevents.once("player.join", async event => {\n  const [target] = await Game.entity.query(event.worldId, { type: "minecraft:player", limit: 1 });\n  if (target) console.log(await Game.entity.attachAttribute(event.worldId, target.id, target.dimensionId, "example:energy"));\n});',
+  },
+  {
+    id: "Game.entity.removeAttribute", category: "game", side: "server",
+    signature: "Game.entity.removeAttribute(worldId, entityId, dimensionId, name, options?): Promise<EntityAttributeLifecycleResult>",
+    description: "移除已附加的自定义属性或保留的未激活存档记录，同时清理修饰器和原生 dirty/listener 引用。内建属性不可移除。持久属性写入移除记录，世界重载后不会由 entityTypes 再自动附加，显式 attachAttribute 可恢复附加。",
+    returns: "Promise<EntityAttributeLifecycleResult>，removed 为实际移除标志，current.attribute 在移除后为 null。",
+    thread: "Node -> 游戏线程与可取消 gate -> Node", async: "异步 · server only · world.write",
+    errors: "缺失项成功返回 removed=false，内建属性返回 ATTRIBUTE_NOT_FOUND。其余沿用实体、权限、维度及门禁复核错误，20 游戏 tick 超时默认拒绝。",
+    example: 'const { Game, events } = require("@mcpe/api");\nawait Game.registry.registerCustom("attribute", { id: "example:energy", data: { min: 0, default: 50, max: 100, entityTypes: ["minecraft:player"] } });\nevents.once("player.join", async event => {\n  const [target] = await Game.entity.query(event.worldId, { type: "minecraft:player", limit: 1 });\n  if (target) console.log((await Game.entity.removeAttribute(event.worldId, target.id, target.dimensionId, "example:energy")).removed);\n});',
+  },
+  {
+    id: "Game.entity.setAttributeRange", category: "game", side: "server",
+    signature: "Game.entity.setAttributeRange(worldId, entityId, dimensionId, name, range: EntityAttributeRange, options?): Promise<EntityAttributeLifecycleResult>",
+    description: "修改已附加属性的 min/default/max 默认基值，按现有 modifier 重算上下界，再保留并裁剪实际 current。default 是后续原生 modifier 计算使用的基值。可用于内建和自定义属性，原生 health 保留整数范围及 delegate。计算溢出或 delegate 拒绝时保持旧值。",
+    returns: "Promise<EntityAttributeLifecycleResult>，previous/current.attribute 提供修改前后完整状态。",
+    thread: "Node -> 游戏线程与可取消 gate -> Node", async: "异步 · server only · world.write",
+    errors: "三个值转 float 后须有限且 min <= default <= max。非法请求、modifier 溢出、delegate 拒绝分别返回 INVALID_ENTITY_ATTRIBUTE_REQUEST、ATTRIBUTE_RANGE_CALCULATION_OVERFLOW、ATTRIBUTE_RANGE_REJECTED，health 越界返回 ENTITY_HEALTH_OUT_OF_RANGE。",
+    example: 'const { Game, events } = require("@mcpe/api");\nawait Game.registry.registerCustom("attribute", { id: "example:energy", data: { min: 0, default: 50, max: 100, entityTypes: ["minecraft:player"] } });\nevents.once("player.join", async event => {\n  const [target] = await Game.entity.query(event.worldId, { type: "minecraft:player", limit: 1 });\n  if (target) {\n    const result = await Game.entity.setAttributeRange(event.worldId, target.id, target.dimensionId, "example:energy", { min: 0, default: 30, max: 40 });\n    console.log(result.previous?.current, result.current.attribute?.current);\n  }\n});',
+  },
+  {
+    id: "mcpe.Entity.attachAttribute", category: "oop", side: "server",
+    signature: "entity.attachAttribute(dimensionId, name, options?): Promise<EntityAttributeLifecycleResult>",
+    description: "向 Entity 值句柄附加自定义属性，Player 也继承此方法。原生属性表由 Entity 持有，Mob/Player 继续使用同一张表。",
+    returns: "Promise<EntityAttributeLifecycleResult>", thread: "Node -> 游戏线程与 gate -> Node", async: "异步 · world.write",
+    errors: "沿用 Game.entity.attachAttribute 的定义、实例、维度与门禁错误。",
+    example: 'const { mcpe, events } = require("@mcpe/api");\nawait mcpe.registry.registerCustom("attribute", { id: "example:energy", data: { min: 0, default: 50, max: 100 } });\nevents.once("player.join", async event => {\n  const world = mcpe.world(event.worldId);\n  const [target] = await world.queryEntities({ type: "minecraft:player", limit: 1 });\n  if (target) console.log((await world.entity(target.id).attachAttribute(target.dimensionId, "example:energy")).attached);\n});',
+  },
+  {
+    id: "mcpe.Entity.removeAttribute", category: "oop", side: "server",
+    signature: "entity.removeAttribute(dimensionId, name, options?): Promise<EntityAttributeLifecycleResult>",
+    description: "移除值句柄绑定实体的自定义属性及未激活存档记录，保留持久移除标记。",
+    returns: "Promise<EntityAttributeLifecycleResult>", thread: "Node -> 游戏线程与 gate -> Node", async: "异步 · world.write",
+    errors: "沿用 Game.entity.removeAttribute，缺失项返回 removed=false，内建属性拒绝。",
+    example: 'const { mcpe, events } = require("@mcpe/api");\nawait mcpe.registry.registerCustom("attribute", { id: "example:energy", data: { min: 0, default: 50, max: 100, entityTypes: ["minecraft:player"] } });\nevents.once("player.join", async event => {\n  const world = mcpe.world(event.worldId);\n  const [target] = await world.queryEntities({ type: "minecraft:player", limit: 1 });\n  if (target) console.log((await world.entity(target.id).removeAttribute(target.dimensionId, "example:energy")).removed);\n});',
+  },
+  {
+    id: "mcpe.Entity.setAttributeRange", category: "oop", side: "server",
+    signature: "entity.setAttributeRange(dimensionId, name, range, options?): Promise<EntityAttributeLifecycleResult>",
+    description: "更新已附加属性的默认基值，按 modifier 重算范围并保留/裁剪 current。恢复门禁时核对实体实例、属性代次、默认基值和完整快照。",
+    returns: "Promise<EntityAttributeLifecycleResult>", thread: "Node -> 游戏线程与 gate -> Node", async: "异步 · world.write",
+    errors: "沿用 Game.entity.setAttributeRange，modifier 计算溢出、范围非法或 delegate 拒绝均保持原状态。",
+    example: 'const { mcpe, events } = require("@mcpe/api");\nawait mcpe.registry.registerCustom("attribute", { id: "example:energy", data: { min: 0, default: 50, max: 100, entityTypes: ["minecraft:player"] } });\nevents.once("player.join", async event => {\n  const world = mcpe.world(event.worldId);\n  const [target] = await world.queryEntities({ type: "minecraft:player", limit: 1 });\n  if (target) {\n    const result = await world.entity(target.id).setAttributeRange(target.dimensionId, "example:energy", { min: 0, default: 30, max: 40 });\n    console.log(result.current.attribute?.current);\n  }\n});',
+  },
+  {
+    id: "events.entityAttributeLifecycle", category: "events", side: "server",
+    signature: 'events.before("entity.attribute.attach.before" | "entity.attribute.remove.before" | "entity.attribute.range.set.before", listener)',
+    description: "在自定义属性附加、移除和范围变更前观察请求，before 含 previous、三个 defaultValues 和 current.attribute，范围修改另含 range。任一模组取消即拒绝，20 游戏 tick 超时拒绝。after 提供 accepted、attached、removed、current.attribute 或失败 reason。",
+    returns: "Subscription", thread: "游戏线程 -> Node -> 游戏线程", async: "同步注册 · 异步 gate",
+    errors: "实体或属性实例被替换、旧状态或附加代次改变时拒绝旧请求。同 ID 属性移除后重加也会拒绝。",
+    example: 'const { events } = require("@mcpe/api");\nevents.before("entity.attribute.remove.before", event => {\n  if (event.data.attribute === "example:protected") event.cancel("protected-attribute");\n});\nevents.before("entity.attribute.range.set.before", event => {\n  if (event.data.range && event.data.range.max > 1000) event.cancel("range-limit");\n});\nevents.after("entity.attribute.attach.after", event => console.log(event.data.accepted, event.data.attached, event.data.current?.attribute?.current));',
   }
 );
 

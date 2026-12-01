@@ -1015,7 +1015,7 @@ declare module "@mcpe/bridge" {
     };
     /** 实体点燃时间写入完成或被拒绝后的观察事件。 */
     "entity.onFire.set.after": EntityFieldWriteAfterPayload & { readonly seconds: number };
-    /** 修改 Mob/Player BaseAttributeMap 属性的可取消门禁。 */
+    /** 修改任意 Entity 共用原生属性表的可取消门禁。 */
     "entity.attribute.set.before": EntityFieldWriteBeforePayload & {
       readonly attribute: string;
       readonly value: number;
@@ -1034,6 +1034,13 @@ declare module "@mcpe/bridge" {
     "entity.attribute.modifier.remove.before": EntityAttributeModifierBeforePayload;
     /** 属性修饰器删除结果，UUID 不存在时成功返回 removed:false。 */
     "entity.attribute.modifier.remove.after": EntityAttributeModifierAfterPayload;
+    /** 所有 Entity 的自定义属性附加、移除和范围修改门禁。 */
+    "entity.attribute.attach.before": EntityAttributeLifecycleBeforePayload;
+    "entity.attribute.attach.after": EntityAttributeLifecycleAfterPayload;
+    "entity.attribute.remove.before": EntityAttributeLifecycleBeforePayload;
+    "entity.attribute.remove.after": EntityAttributeLifecycleAfterPayload;
+    "entity.attribute.range.set.before": EntityAttributeLifecycleBeforePayload;
+    "entity.attribute.range.set.after": EntityAttributeLifecycleAfterPayload;
     /** 权威 Mob/Player 效果添加门禁，沿用原生效果合并规则。 */
     "entity.effect.add.before": EntityEffectBeforePayload;
     /** 效果添加或合并完成或拒绝后的观察事件。 */
@@ -1180,6 +1187,22 @@ declare module "@mcpe/bridge" {
     "entity.spawn.before": EntitySpawnBeforePayload;
     /** 模组生成 API 的实际结果。results 逐项报告已生成、失败或提交前拒绝，spawnedCount 可大于零而 accepted=false。 */
     "entity.spawn.after": EntitySpawnAfterPayload;
+    /** 模组 API 原生熄灭的可取消门禁，支持活动 Entity 和 Player。 */
+    "entity.fire.extinguish.before": EntityExtinguishBeforePayload;
+    /** 原生熄灭提交或拒绝后的观察，取消与失败不带 current。 */
+    "entity.fire.extinguish.after": EntityExtinguishAfterPayload;
+    /** 模组 API 原生点燃 TNT、TNT 矿车或 Creeper 前的可取消门禁。 */
+    "entity.explosion.prime.before": EntityExplosionPrimeBeforePayload;
+    /** 只报告原生点燃是否成功与提交后的实际引信/膨胀状态。 */
+    "entity.explosion.prime.after": EntityExplosionPrimeAfterPayload;
+    /** 修改 TNT 或 TNT矿车剩余引信前的可取消门禁。null解除，0下一原生tick起爆。 */
+    "entity.explosion.fuse.set.before": EntityExplosionFuseSetBeforePayload;
+    /** 剩余引信提交或拒绝后的真实结果，后续爆炸沿原生世界tick执行。 */
+    "entity.explosion.fuse.set.after": EntityExplosionFuseSetAfterPayload;
+    /** 设置或清除Creeper充能前的可取消门禁。 */
+    "entity.creeper.powered.set.before": EntityCreeperPoweredSetBeforePayload;
+    /** 原生充能标志提交或拒绝后的实际结果。 */
+    "entity.creeper.powered.set.after": EntityCreeperPoweredSetAfterPayload;
     /** 非玩家 Mob 挂载的可取消门禁。允许原生 canAddRider 接受的同维度坐骑，包括玩家坐骑。 */
     "entity.riding.start.before": EntityRidingBeforePayload & { readonly operation: "startRiding"; readonly mountEntityId: EntityId };
     /** 挂载结算后的实际关系。changed=false 表示已在该坐骑上。 */
@@ -1413,19 +1436,31 @@ declare module "@mcpe/bridge" {
     readonly current?: { readonly xpTakeDelay: number };
   }
 
+  /** 传送前或成功提交后的位置副本。 */
+  export interface EntityTeleportState {
+    /** 原版名称或自定义命名空间维度标识。 */
+    readonly dimensionId: DimensionId;
+    /** 当前世界目录中的原生整数槽位，仅用于诊断。 */
+    readonly nativeDimensionId: number;
+    /** 该维度中的实体坐标。 */
+    readonly position: Vec3;
+  }
+
   export interface EntityTeleportBeforePayload {
     readonly worldId: WorldId;
     readonly sourceModId?: ModId;
     readonly entityId: EntityId;
+    /** 本次异步动作绑定的原生实体实例标识，宿主用它拒绝同 ID 的实体替换。 */
+    readonly entityInstanceId?: string;
     readonly dimensionId: DimensionId;
     readonly position: Vec3;
-    readonly current: { readonly dimensionId: DimensionId; readonly position: Vec3 };
+    readonly current: EntityTeleportState;
   }
 
   export interface EntityTeleportAfterPayload extends Omit<EntityTeleportBeforePayload, "current"> {
     readonly accepted: boolean;
     readonly reason?: string;
-    readonly current?: { readonly dimensionId: DimensionId; readonly position: Vec3 };
+    readonly current?: EntityTeleportState;
   }
 
   /** 设置实体速度的 before 载荷。velocity 是每个游戏 tick 的世界位移向量。 */
@@ -1489,6 +1524,8 @@ declare module "@mcpe/bridge" {
     readonly worldId: WorldId;
     readonly sourceModId?: ModId;
     readonly entityId: EntityId;
+    /** 本次删除绑定的原生实例标识，等待期间同 ID 的新实例不会被误删。 */
+    readonly entityInstanceId?: string;
     readonly dimensionId: DimensionId;
     readonly operation: "remove";
     readonly current: EntityRemoveCurrentState;
@@ -1510,17 +1547,19 @@ declare module "@mcpe/bridge" {
     readonly worldId: WorldId;
     readonly sourceModId?: ModId;
     readonly playerId: PlayerId;
+    /** 原生玩家实例标识，提交时同时核验玩家 ID、连接与实例。 */
+    readonly entityInstanceId?: string;
     readonly playerUniqueId: string;
     readonly playerConnection: string;
     readonly dimensionId: DimensionId;
     readonly position: Vec3;
-    readonly current: { readonly dimensionId: DimensionId; readonly position: Vec3 };
+    readonly current: EntityTeleportState;
   }
 
   export interface PlayerTeleportAfterPayload extends Omit<PlayerTeleportBeforePayload, "current"> {
     readonly accepted: boolean;
     readonly reason?: string;
-    readonly current?: { readonly dimensionId: DimensionId; readonly position: Vec3 };
+    readonly current?: EntityTeleportState;
   }
 
   export interface PlayerContainerOpenBeforePayload {
@@ -2044,6 +2083,8 @@ declare module "@mcpe/bridge" {
     readonly worldId: WorldId;
     readonly sourceModId?: ModId;
     readonly entityId: EntityId;
+    /** 门禁采样时的原生实体实例代数。实体重建后，即使唯一 ID 相同，旧请求也会被拒绝。 */
+    readonly entityInstanceId?: string;
     readonly dimensionId: DimensionId;
     readonly operation: string;
   }
@@ -2791,18 +2832,53 @@ declare module "@mcpe/bridge" {
     readonly entity: EntitySnapshot;
   }
 
+  /** 存档式结构 NBT。额外保留原生嵌套 List 与空 End List，int64 继续使用十进制字符串。 */
+  export type WorldStructureNbtValue =
+    | Exclude<TypedNbtValue, { readonly type: "compound" | "list" }>
+    | { readonly type: "compound"; readonly value: Readonly<Record<string, WorldStructureNbtValue>> }
+    | { readonly type: "list"; readonly elementType: NbtTagType | "end"; readonly value: readonly WorldStructureNbtValue[] };
+
+  export interface WorldStructureNbt {
+    readonly type: "compound";
+    readonly value: Readonly<Record<string, WorldStructureNbtValue>>;
+  }
+
   /** 模组结构中的单个方块。 */
   export interface WorldStructureBlock {
     /** 相对结构原点的整数偏移，可为负数。 */
     readonly offset: Vec3i;
     /** 命名空间方块 ID 与可选的 0 到 255 辅助值，省略辅助值时使用 0。 */
     readonly block: { readonly id: BlockIdentifier; readonly aux?: number };
+    /** 完整原生 save 资料，包含容器 Items、物品 typed tag、CustomState 和全部 ModData。x/y/z 与原生内部连接坐标使用模板相对坐标，放置时重定位。 */
+    /** 包含其他模组 ModData 时，捕获需额外 world.modData.readAny，放置需额外 world.modData.writeAny。缺权限整次拒绝，数据不裁剪。 */
+    readonly blockEntity?: WorldStructureNbt;
+  }
+
+  /** 模板携带的完整地图数据。sourceMapId 只在模板内标识来源，每次放置分配新 ID。 */
+  export interface WorldStructureMap {
+    readonly sourceMapId: string;
+    /** 地图原有地理维度的资源标识，跨世界按资源 ID 重新解析，像素、中心与缩放保留原值。 */
+    readonly dimensionId: DimensionId;
+    /** 完整 MapItemSavedData，含 65536 字节 RGBA colors、父地图引用和模板内部装饰锚点。 */
+    readonly data: WorldStructureNbt;
   }
 
   /** 可在世界之间传递的方块结构。每个偏移只出现一次，内容最多 4096 个方块。 */
   export interface WorldStructure {
     /** 按放置顺序排列的方块，可以包含空气和不相邻的坐标。 */
     readonly blocks: readonly WorldStructureBlock[];
+    /** 由容器及展示框中的地图引用形成的去重集合，含父地图闭包。同份模板中相同来源复用同一新 ID，重复放置创建新一组。 */
+    readonly maps?: readonly WorldStructureMap[];
+  }
+
+  /** 放置 gate 广播的摘要，完整 typed BE、地图像素和 ModData 保留在宿主不可变命令内。 */
+  export interface WorldStructureSummary {
+    readonly blockCount: number;
+    readonly blockEntityCount: number;
+    readonly mapCount: number;
+    readonly mapSourceIds: readonly string[];
+    /** 此次目标范围的绝对坐标，包含 min 和 max。 */
+    readonly bounds: { readonly min: Vec3i; readonly max: Vec3i };
   }
 
   /** 结构放置的权威服务端回执。 */
@@ -2823,6 +2899,12 @@ declare module "@mcpe/bridge" {
     readonly unchanged: number;
     /** 结算时仍与请求不符的绝对坐标。原版方块行为和邻居更新可影响这些位置。 */
     readonly mismatches: readonly Vec3i[];
+    /** 本次实际安装完整存档资料的方块实体数。 */
+    readonly blockEntitiesInstalled: number;
+    /** 已实际创建的地图来源与新 ID 对照，中途失败时仍在 after.result 中保留已创建项。 */
+    readonly mapsCreated: readonly { readonly sourceMapId: string; readonly mapId: string }[];
+    /** 提交阶段无异常且所有最终方块/方块实体均符合请求时为 true。原生副作用不回滚。 */
+    readonly completed: boolean;
     /** 操作结算时的宿主 tick。 */
     readonly tick: number;
     /** 该写操作的宿主修订序号。 */
@@ -2843,8 +2925,8 @@ declare module "@mcpe/bridge" {
     readonly origin: Vec3i;
     /** 命名空间结构 ID，通过注册 ID 放置时提供。 */
     readonly structureId?: ItemIdentifier;
-    /** 待放置的方块和相对偏移。 */
-    readonly structure: WorldStructure;
+    /** 待放置模板的数量、地图来源和范围摘要。完整资料可通过受权限控制的 captureStructure 获取。 */
+    readonly structure: WorldStructureSummary;
     readonly executedOn: "server";
     readonly authoritative: true;
   }
@@ -2855,7 +2937,7 @@ declare module "@mcpe/bridge" {
     readonly accepted: boolean;
     /** 被取消、超时或放置前状态失效时的原因。 */
     readonly reason?: string;
-    /** 进入提交阶段后各方块的最终结果。 */
+    /** 进入提交阶段后各方块、已安装 BE 和已创建地图的实际结果，提交异常时也会提供部分结果。 */
     readonly result?: WorldStructurePlacementResult;
   }
 
@@ -4663,7 +4745,9 @@ declare module "@mcpe/bridge" {
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     snapshot(worldId: WorldId, options?: RequestOptions): Promise<WorldSnapshot>;
     /**
-     * @side both。需要 world.read，读取已加载区域的方块 ID 和 aux。返回结构包含空气。
+     * @side both。需要 world.read，读取已加载区域的存档式模板，包含空气、完整 typed BE、容器物品、自定义状态和地图数据。
+     * 包含 BE 时须在权威服务端执行，客户端返回 STRUCTURE_BLOCK_ENTITY_AUTHORITY_REQUIRED。包含其他模组 ModData 时另需 world.modData.readAny。
+     * 内部双箱/静态活塞连接改为相对坐标，断开选区外连接，运动活塞与 MovingBlock 拒绝。地图像素/中心/缩放和维度语义保留，外部实体装饰断开。
      * @param worldId 目标世界 ID。
      * @param dimensionId 区域所在维度。
      * @param min 包含在区域内的最小整数坐标，作为结构原点。
@@ -4741,7 +4825,10 @@ declare module "@mcpe/bridge" {
      */
     playSound(worldId: WorldId, dimensionId: DimensionId, soundId: string, position: Vec3, options?: WorldSoundOptions): Promise<WorldSoundResult>;
     /**
-     * @side server。需要 world.write，整次请求可由 world.structure.place.before 取消。
+     * @side server。需要 world.write，整次请求可由 world.structure.place.before 取消，事件结构为 WorldStructureSummary。
+     * 完整资料先经原生 factory/load/save 预检，重验目标 BE 实例、内容、区块、物品和注册资料后提交。涉及其他模组 ModData 另需 world.modData.writeAny。
+     * 每次放置为模板地图分配新 ID，保留同源复用和父地图关系。模板内部连接重定位，外链断开，移动活塞拒绝。
+     * 目标打开的容器会关闭，覆盖同种 BE 会替换存档内容，方块种类改变时保留原生移除/掉落副作用。原生邻居更新或中途异常保留已发生结果，after.result 提供真实部分统计。
      * @param worldId 目标世界 ID。
      * @param dimensionId 放置结构的维度。
      * @param origin 结构偏移为零时对应的绝对整数坐标。
@@ -5321,13 +5408,15 @@ declare module "@mcpe/bridge" {
 
   /** 实体查询过滤器。 */
   export interface EntityFilter {
-    /** 非 minecraft 命名空间按自定义 ID 精确匹配，原版名称按原生实体类型匹配。 */
+    /** 显式限定已创建维度，支持 overworld、nether 和命名空间自定义维度。省略时查询本地玩家当前维度，无本地玩家时使用 overworld。未知或尚未创建的维度返回 DIMENSION_NOT_FOUND。 */
+    readonly dimensionId?: DimensionId;
+    /** 非 minecraft 命名空间按自定义 ID 精确匹配，原版名称按原生实体类型匹配。支持 minecraft:player 与 Player。省略时查询 Mob 分类，包含 Player，每个玩家只出现一次。 */
     readonly type?: string;
-    /** 只匹配包含全部标签的实体。 */
+    /** 标签筛选尚未接入，非空数组返回 FILTER_UNSUPPORTED: tags。 */
     readonly tags?: readonly string[];
-    /** 可选的空间范围。 */
+    /** 可选的空间范围。省略时以本地玩家坐标为中心，无本地玩家时使用原点，半径为 64。显式 dimensionId 保留相同坐标范围。 */
     readonly within?: SpatialQuery;
-    /** 最多返回的实体数量。 */
+    /** 结果数量限制，默认 64，当前允许整数 1..256。超过时返回 QUERY_LIMIT_EXCEEDED，结果保持原生遍历顺序。 */
     readonly limit?: number;
   }
 
@@ -5403,6 +5492,10 @@ declare module "@mcpe/bridge" {
     readonly controllingPlayerEntityId: EntityId | null;
     /** 实体当前是否着火。 */
     readonly onFire: boolean;
+    /** Entity::onFire 的原始燃烧 tick 计数。正数继续倒计时，旧 NBT 中的负值保留。客户端副本仅保存同步燃烧标志，数值不代表服务端剩余时长。 */
+    readonly remainingFireTicks: number;
+    /** 仅 PrimedTnt、MinecartTNT 和 Creeper 动态类型提供的原生爆炸状态。精确剩余 tick 以权威快照为准。 */
+    readonly explosion?: EntityExplosionState;
     /** 实体是否处于水中。 */
     readonly inWater: boolean;
     /** Mob 隐身标志，由 isInvisible() 返回。效果或玩家模式更新仍可能重新计算。 */
@@ -5828,7 +5921,63 @@ declare module "@mcpe/bridge" {
     readonly max: number;
     readonly current: number;
     readonly clientSyncable: boolean;
+    /** 是否为 registerCustom("attribute", ...) 物化的属性。 */
+    readonly custom: boolean;
+    /** 自定义属性是否保存到实体 NBT。内建属性沿用原生保存路径。 */
+    readonly persistent: boolean;
     readonly modifiers: readonly EntityAttributeModifierSnapshot[];
+  }
+
+  /** 属性原生默认基值范围。数值转为 float 后须有限，min <= default <= max。 */
+  export interface EntityAttributeRange {
+    readonly min: number;
+    readonly default: number;
+    readonly max: number;
+  }
+
+  export interface EntityAttributeLifecycleBeforePayload extends EntityFieldWriteBeforePayload {
+    readonly operation: "attribute.attach" | "attribute.remove" | "attribute.range.set";
+    readonly attribute: string;
+    readonly previous: EntityAttributeSnapshot | null;
+    readonly defaultValues: readonly number[];
+    readonly range?: EntityAttributeRange;
+    readonly attached: false;
+    readonly removed: false;
+    readonly current: { readonly attribute: EntityAttributeSnapshot | null };
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface EntityAttributeLifecycleAfterPayload extends EntityFieldWriteBeforePayload {
+    readonly attribute?: string;
+    readonly previous?: EntityAttributeSnapshot | null;
+    readonly range?: EntityAttributeRange;
+    readonly attached?: boolean;
+    readonly removed?: boolean;
+    readonly current?: { readonly attribute: EntityAttributeSnapshot | null };
+    readonly accepted: boolean;
+    readonly reason?: string;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+    readonly tick?: number;
+    readonly revision?: number;
+  }
+
+  /** 附加、移除或修改范围后的服务端回执。重复附加和移除缺失项均可成功且对应标志为 false。 */
+  export interface EntityAttributeLifecycleResult {
+    readonly accepted: true;
+    readonly worldId: WorldId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly attribute: string;
+    readonly attached: boolean;
+    readonly removed: boolean;
+    readonly previous: EntityAttributeSnapshot | null;
+    readonly current: { readonly attribute: EntityAttributeSnapshot | null };
+    readonly executedOn: "server";
+    readonly authoritative: true;
+    readonly tick: number;
+    readonly revision: number;
   }
 
   export interface EntityAttributeModifierSnapshot {
@@ -5980,6 +6129,164 @@ declare module "@mcpe/bridge" {
     readonly accepted: boolean;
     readonly result?: EntityDimensionTransferResult;
     readonly reason?: string;
+  }
+
+  /** 游戏线程取得的原生燃烧状态。 */
+  export interface EntityFireState {
+    /** Entity::onFire 的原始有符号 tick 值。 */
+    readonly remainingFireTicks: number;
+    /** 原生计时或同步状态标志是否表示着火。 */
+    readonly onFire: boolean;
+    /** 原生 fireImmune 标志，决定自然倒计时每次减少 4 或 1 tick。 */
+    readonly fireImmune: boolean;
+  }
+
+  /** 三类原生爆炸实体的值快照，点燃操作保留物种自身引信与声音/广播行为。 */
+  export interface EntityExplosionState {
+    readonly kind: "tnt" | "tntMinecart" | "creeper";
+    /** TNT/矿车表示原生组件 isPrimed，Creeper 表示 _isIgnited 强制点燃标志。AI 正在膨胀也可能为 false。 */
+    readonly primed: boolean;
+    /** TNT/矿车未点燃时为 null。Creeper 为 30-swellTicks，表示距原生膨胀门槛的剩余进度，AI 未强制点燃时可回退。 */
+    readonly remainingFuseTicks: number | null;
+    /** TNT/矿车当前组件初始时长，原版默认80。Creeper膨胀门槛为30。 */
+    readonly fuseLengthTicks: number;
+    /** 原生爆炸强度，已计入充能 Creeper 的2倍系数。 */
+    readonly power: number;
+    readonly causesFire: boolean;
+    /** 当前原生免火标志，TNT矿车点燃时暂设true，API解除时恢复点燃前状态。 */
+    readonly fireImmune: boolean;
+    /** 仅 Creeper 提供的当前原生膨胀进度。 */
+    readonly swellTicks?: number;
+    /** 仅 Creeper 提供的原生方向，-1/0/1。 */
+    readonly swellDirection?: number;
+    /** 仅 Creeper 提供的充能状态。 */
+    readonly powered?: boolean;
+  }
+
+  export interface EntityExplosionPrimeBeforePayload {
+    readonly worldId: WorldId;
+    readonly sourceModId?: ModId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly operation: "primeExplosion";
+    readonly previous: EntityExplosionState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 早期拒绝时可能没有 previous，只有成功提交时提供 current。 */
+  export interface EntityExplosionPrimeAfterPayload extends Omit<EntityExplosionPrimeBeforePayload, "previous"> {
+    readonly previous?: EntityExplosionState;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly current?: EntityExplosionState;
+    readonly reason?: string;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  export interface EntityExplosionPrimeMutationResult extends Omit<EntityExplosionPrimeBeforePayload, "sourceModId"> {
+    readonly accepted: true;
+    /** 实际新点燃时为 true，原本已点燃时为 false，不重设剩余引信。 */
+    readonly changed: boolean;
+    readonly current: EntityExplosionState;
+    readonly gated: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  /** 可调整剩余引信的原生实体状态。 */
+  export type EntityExplosionFuseState = EntityExplosionState & { readonly kind: "tnt" | "tntMinecart" };
+
+  export interface EntityExplosionFuseSetBeforePayload extends Omit<EntityExplosionPrimeBeforePayload, "operation" | "previous"> {
+    readonly operation: "setExplosionFuseTicks";
+    /** 0..2147483647 的整数，或null解除点燃。 */
+    readonly fuseTicks: number | null;
+    readonly previous: EntityExplosionFuseState;
+  }
+
+  export interface EntityExplosionFuseSetAfterPayload extends Omit<EntityExplosionFuseSetBeforePayload, "previous"> {
+    readonly previous?: EntityExplosionFuseState;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly current?: EntityExplosionFuseState;
+    readonly reason?: string;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  export interface EntityExplosionFuseMutationResult extends Omit<EntityExplosionFuseSetBeforePayload, "sourceModId"> {
+    readonly accepted: true;
+    readonly changed: boolean;
+    readonly current: EntityExplosionFuseState;
+    readonly gated: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  export type EntityCreeperExplosionState = EntityExplosionState & {
+    readonly kind: "creeper";
+    readonly swellTicks: number;
+    readonly swellDirection: number;
+    readonly powered: boolean;
+  };
+
+  export interface EntityCreeperPoweredSetBeforePayload extends Omit<EntityExplosionPrimeBeforePayload, "operation" | "previous"> {
+    readonly operation: "setCreeperPowered";
+    readonly powered: boolean;
+    readonly previous: EntityCreeperExplosionState;
+  }
+
+  export interface EntityCreeperPoweredSetAfterPayload extends Omit<EntityCreeperPoweredSetBeforePayload, "previous"> {
+    readonly previous?: EntityCreeperExplosionState;
+    readonly accepted: boolean;
+    readonly changed: boolean;
+    readonly current?: EntityCreeperExplosionState;
+    readonly reason?: string;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  export interface EntityCreeperPoweredMutationResult extends Omit<EntityCreeperPoweredSetBeforePayload, "sourceModId"> {
+    readonly accepted: true;
+    readonly changed: boolean;
+    readonly current: EntityCreeperExplosionState;
+    readonly gated: true;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  /** 模组 API 熄灭前的状态，支持活动 Entity 及 Player。 */
+  export interface EntityExtinguishBeforePayload {
+    readonly worldId: WorldId;
+    readonly sourceModId?: ModId;
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly operation: "extinguish";
+    readonly previous: EntityFireState;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  /** 只有成功提交时提供 current，早期校验拒绝时可能没有 previous。 */
+  export interface EntityExtinguishAfterPayload extends Omit<EntityExtinguishBeforePayload, "previous"> {
+    readonly previous?: EntityFireState;
+    readonly accepted: boolean;
+    /** 实际原始计时值或燃烧同步标志是否发生变化。 */
+    readonly changed: boolean;
+    readonly current?: EntityFireState;
+    readonly reason?: string;
+    readonly tick: number;
+    readonly revision: number;
+  }
+
+  export interface EntityExtinguishMutationResult extends Omit<EntityExtinguishBeforePayload, "sourceModId"> {
+    readonly accepted: true;
+    readonly changed: boolean;
+    readonly current: EntityFireState;
+    readonly gated: true;
+    readonly tick: number;
+    readonly revision: number;
   }
 
   export interface EntityRidingCurrentState {
@@ -6341,10 +6648,38 @@ declare module "@mcpe/bridge" {
     /** @param entityId 实体标识。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     get(worldId: WorldId, entityId: EntityId, options?: RequestOptions): Promise<EntitySnapshot | null>;
-    /** @side both。需要 world.read；只支持具有 BaseAttributeMap 的 Mob/Player。 */
+    /** @side both。需要 world.read；支持所有 Entity 的共用 BaseAttributeMap。 */
     getAttributes(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityAttributesSnapshot>;
     /** @side both。需要 world.read；读取指定属性。 */
     getAttribute(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string, options?: RequestOptions): Promise<EntityAttributeSnapshot>;
+    /** 向任意 Entity 附加已注册的自定义原生属性，初始值使用定义的 default，已有属性返回 attached:false。 */
+    /** @side server。需要 world.write，通过 entity.attribute.attach.before/after；实体实例、属性附加代次或旧状态改变时拒绝。 */
+    /** @param worldId 当前世界标识。 */
+    /** @param entityId 任意 Entity 的十进制唯一 ID，包括 Mob、Player 和物品/载具/投射物。 */
+    /** @param dimensionId 实体当前所在的已创建维度。 */
+    /** @param name registerCustom("attribute", ...) 登记的命名空间属性 ID。 */
+    /** @param options 兼容 signal/timeoutMs，不取消已入队请求。 */
+    attachAttribute(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: ItemIdentifier,
+      options?: RequestOptions): Promise<EntityAttributeLifecycleResult>;
+    /** 从任意 Entity 移除自定义属性和其保存记录，内建属性不可移除。持久属性保存移除记录，避免自动附加在重载后恢复。 */
+    /** @side server。需要 world.write，通过 entity.attribute.remove.before/after。缺失项返回 removed:false。 */
+    /** @param worldId 当前世界标识。 */
+    /** @param entityId 任意 Entity 的十进制唯一 ID。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param name 自定义属性 ID，包括保留的未激活存档记录。 */
+    /** @param options 兼容调用选项，不取消已入队操作。 */
+    removeAttribute(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: ItemIdentifier,
+      options?: RequestOptions): Promise<EntityAttributeLifecycleResult>;
+    /** 修改已附加属性的三个默认基值，保留当前值，并按现有 modifier 重算范围后裁剪当前值。 */
+    /** @side server。需要 world.write，通过 entity.attribute.range.set.before/after。原生 health 保留整数范围约束与 delegate。 */
+    /** @param worldId 当前世界标识。 */
+    /** @param entityId 任意 Entity 的十进制唯一 ID。 */
+    /** @param dimensionId 实体当前维度。 */
+    /** @param name 已附加的内建属性名称或命名空间自定义属性 ID。 */
+    /** @param range min/default/max 为有限 float 范围。修饰器中间计算溢出时拒绝，整个属性保持旧值。 */
+    /** @param options 兼容调用选项。任一模组取消、20 游戏 tick 超时或恢复时旧状态改变均拒绝。 */
+    setAttributeRange(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string,
+      range: EntityAttributeRange, options?: RequestOptions): Promise<EntityAttributeLifecycleResult>;
     /** 设置实体每游戏 tick 的世界位移向量并在服务端发送 SetEntityMotionPacket。 */
     /** @side both。需要 world.write；客户端只修改本地副本。 */
     /** @param worldId 世界标识。 */
@@ -6366,7 +6701,7 @@ declare module "@mcpe/bridge" {
     /** 按过滤器读取实体快照。当前宿主已接入，需要 world.read。客户端只能查询当前连接世界。 */
     /** @side both。客户端只查询当前连接世界的本地副本。 */
     /** @param worldId 世界标识。 */
-    /** @param filter 实体类型、标签和空间过滤器。 */
+    /** @param filter 可选维度、实体类型、空间范围与数量限制。省略维度时保持本地玩家维度或 overworld，非空 tags 尚未支持。 */
     /** @param options 调用选项。通用宿主调用当前不读取 signal 或 timeoutMs。 */
     query(worldId: WorldId, filter?: EntityFilter, options?: RequestOptions): Promise<readonly EntitySnapshot[]>;
     /** 生成原版或已注册自定义实体，经过 entity.spawn.before/after。执行前复核目标维度、区块实例、注册资料与宿主/世界代数。 */
@@ -6445,9 +6780,43 @@ declare module "@mcpe/bridge" {
     /** @param seconds 点燃持续秒数，必须为 1 到 1638 的整数。 */
     /** @param options 调用选项。事件 gate 超时以游戏 tick 计，普通 RequestOptions.signal/timeoutMs 不取消入队操作。 */
     setOnFire(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, seconds: number, options?: RequestOptions): Promise<EntityWriteResult>;
+    /** 调用原生熄灭入口，将燃烧计时和同步燃烧标志清零，成功返回实际 changed 与 current。 */
+    /** @side server。需要 world.write。entity.fire.extinguish.before 可取消，20 游戏 tick 超时拒绝。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 活动 Entity 的十进制唯一 ID，支持玩家。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param options 兼容调用选项，signal/timeoutMs 不取消已入队操作。 */
+    /** @throws ENTITY_FIRE_STATE_CHANGED、ENTITY_NOT_AVAILABLE、CHUNK_NOT_LOADED、PLAYER_NOT_AVAILABLE 及标准世界/权限/side/gate 错误。原生自然倒计时允许继续，重新点燃、环境熄灭、载入或实例/区块变更会拒绝。 */
+    extinguish(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityExtinguishMutationResult>;
+    /** 调用 TNT 的 triggerFuse、TNT矿车的 primeFuse 或 Creeper 的 _ignite 原生入口。 */
+    /** @side server。需要 world.write，经过 entity.explosion.prime.before/after。已点燃时成功返回 changed=false 并保留剩余时长。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 活动 PrimedTnt、MinecartTNT 或 Creeper 的十进制唯一 ID，支持以这些原生类型为基础的自定义实体。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param options 兼容调用选项，不传入自定义引信或强度。signal/timeoutMs 不取消已入队操作。 */
+    /** @throws ENTITY_EXPLOSION_UNSUPPORTED、ENTITY_EXPLOSION_STATE_INVALID、ENTITY_EXPLOSION_STATE_CHANGED、ENTITY_EXPLOSION_NOT_PRIMED 及标准实体/区块/权限/side/gate错误。 */
+    primeExplosion(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityExplosionPrimeMutationResult>;
+    /** 设置 TNT 或 TNT矿车的实际剩余引信。数值从 before获准的提交时开始递减，保持原生初始引信时长。 */
+    /** @side server。需要world.write，通过entity.explosion.fuse.set.before/after。新协商客户端同步剩余tick与解除状态，旧客户端自定义引信视觉可能与服务端不同。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 活动 PrimedTnt 或 MinecartTNT 的十进制唯一ID，支持对应原生基础类型的自定义实体。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param ticks 整数0..2147483647，null解除点燃并停止倒计时。0在下一原生tick起爆。解除后primeExplosion按原生初始时长重新点燃。 */
+    /** @param options 兼容调用选项，不取消已入队操作。 */
+    /** @throws ENTITY_EXPLOSION_FUSE_UNSUPPORTED（含Creeper）、ENTITY_EXPLOSION_STATE_CHANGED、ENTITY_EXPLOSION_FUSE_NOT_SET及标准参数/实体/区块/side/gate错误。Fuse存档使用int并兼容旧byte。 */
+    setExplosionFuseTicks(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, ticks: number | null, options?: RequestOptions): Promise<EntityExplosionFuseMutationResult>;
+    /** 设置或清除原生Creeper充能标志，实际爆炸强度沿原生充能2倍系数计算。 */
+    /** @side server。需要world.write，经过entity.creeper.powered.set.before/after，提交前重验原生实例/组件/代次、配置、维度与区块。 */
+    /** @param worldId 当前权威世界标识。 */
+    /** @param entityId 活动Creeper的十进制唯一ID，支持以Creeper为基础的自定义实体。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param powered 是否充能，必须为布尔值。原值相同时成功返回changed=false。 */
+    /** @param options 兼容调用选项，不取消已入队操作。 */
+    /** @throws ENTITY_CREEPER_REQUIRED、ENTITY_CREEPER_POWERED_NOT_SET、ENTITY_EXPLOSION_STATE_CHANGED及标准参数/实体/区块/side/gate错误。 */
+    setCreeperPowered(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, powered: boolean, options?: RequestOptions): Promise<EntityCreeperPoweredMutationResult>;
     /** @side both。需要 world.write；写入通过 entity.attribute.set.before/after gate。 */
     setAttribute(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, name: string, value: number, options?: RequestOptions): Promise<EntityWriteResult>;
-    /** 为 Mob/Player 的指定属性添加原生修饰器，经过 entity.attribute.modifier.add.before/after。 */
+    /** 为任意 Entity 的指定属性添加原生修饰器，经过 entity.attribute.modifier.add.before/after。 */
     /** @side server。需要 world.write，同 UUID 已存在时拒绝，提交前逐步检查原生 float 计算溢出。 */
     /** @param worldId 已连接的权威世界标识。 */
     /** @param entityId 十进制 EntityUniqueID。 */
@@ -7450,6 +7819,22 @@ declare module "@mcpe/bridge" {
   }
 
   /** 可扩展的有命名空间注册定义。data 是调用方 JSON 描述，未适配的类型不会自动获得引擎行为。 */
+  /** 原生命名空间属性。需要 registry.attribute，定义在 Entity/MobEffect 初始化前物化。 */
+  export interface AttributeRegistryDefinition {
+    readonly id: ItemIdentifier;
+    readonly name?: string;
+    readonly data: EntityAttributeRange & {
+      /** 默认 true。协商能力 bit 15 后，服务器同步目录、完整状态与移除。false 时保留为服务端属性。 */
+      readonly clientSyncable?: boolean;
+      /** 默认 true，保存实体实例的完整范围、当前值和可序列化修饰器。缺定义时原始记录保持未激活并保留。 */
+      readonly persistent?: boolean;
+      /** 精确实体类型列表，原版使用 minecraft: 命名空间，自定义使用注册 ID。省略或空数组表示只通过 attachAttribute 显式附加。 */
+      readonly entityTypes?: readonly ItemIdentifier[];
+    };
+    readonly dependsOn?: readonly (string | RegistryDefinitionReference)[];
+    readonly libraries?: readonly (string | RegistryLibraryReference)[];
+  }
+
   export interface ExtensibleRegistryDefinition {
     /** 当前模组命名空间内唯一的资源 ID，例如 example:custom_frost。 */
     readonly id: ItemIdentifier;
@@ -8467,7 +8852,7 @@ declare module "@mcpe/bridge" {
     /** @side server。需要 registry.lootTable。自定义方块通过 loot.table 引用加权掉落表。 */
     /** @throws LOOT_TABLE_INVALID 掉落表结构无效。物品初始化后找不到引用会报 LOOT_TABLE_ITEM_NOT_FOUND。 */
     registerLootTable(definition: LootTableRegistryDefinition): Promise<RegistryResult>;
-    /** @side server。需要 registry.custom。登记可扩展的模组内容类型描述。 */
+    /** @side server。登记 attribute 时需要 registry.attribute，其他扩展类型需要 registry.custom。 */
     /** @param kind 内容类型名，只能使用小写英文字母、数字、下划线、连字符和句点，长度最多 64。内置类型须使用对应的专用方法。 */
     /** @param definition 由当前模组命名空间提供的资源 ID、可选名称和 JSON 兼容数据。未接入原生运行时的类型会保留为定义。 */
     registerCustom(kind: "block_entity", definition: BlockEntityRegistryDefinition): Promise<RegistryResult>;
@@ -8475,6 +8860,10 @@ declare module "@mcpe/bridge" {
     registerCustom(kind: "structure", definition: WorldStructureRegistryDefinition): Promise<RegistryResult>;
     /** @side server。需要 registry.custom；按相同种子和坐标在生成新地形时应用。最多 64 条。 */
     registerCustom(kind: "dimension", definition: DimensionRegistryDefinition): Promise<RegistryResult>;
+    /** @side server。需要 registry.attribute；验证有限 min/default/max、默认clientSyncable/persistent=true以及精确entityTypes自动附加规则。 */
+    /** @param kind 原生自定义属性类型。 */
+    /** @param definition 当前模组命名空间内的定义，注册冻结后拒绝。 */
+    registerCustom(kind: "attribute", definition: AttributeRegistryDefinition): Promise<RegistryResult>;
     /** 在新生成区块应用替换规则。 */
     registerCustom(kind: "terrain_rule", definition: TerrainRuleRegistryDefinition): Promise<RegistryResult>;
     /** @side server。需要 registry.custom。最多 32 条生成规则，每个新区块最多生成一个具名结构。 */
@@ -9488,7 +9877,7 @@ declare module "@mcpe/bridge" {
     /** @side both。客户端要求当前存在连接世界。 */
     snapshot(options?: RequestOptions): Promise<WorldSnapshot>;
     /**
-     * @side both。需要 world.read，采集已加载区域的方块结构。
+     * @side both。需要 world.read，采集已加载区域的完整存档式模板。包含 BE 时须为权威服务端，其他模组 ModData 另需 world.modData.readAny。
      * @param dimensionId 区域所在维度。
      * @param min 包含在区域内的最小整数坐标。
      * @param max 包含在区域内的最大整数坐标，区域最多 4096 格。
@@ -9557,7 +9946,8 @@ declare module "@mcpe/bridge" {
      */
     playSound(dimensionId: DimensionId, soundId: string, position: Vec3, options?: WorldSoundOptions): Promise<WorldSoundResult>;
     /**
-     * @side server。需要 world.write，接入可取消的结构放置事件。
+     * @side server。需要 world.write，接入可取消的结构摘要事件。其他模组 ModData 另需 world.modData.writeAny。
+     * 完整 BE/Items/CustomState 由原生加载，内部连接重定位、外链断开，地图每次分配新 ID。原生副作用与中途部分结果会保留并在 after.result 结算。
      * @param dimensionId 放置结构的维度。
      * @param origin 结构偏移为零时对应的绝对整数坐标。
      * @param structure 结构对象或已注册的命名空间 ID，按结构中的方块顺序提交。
@@ -9832,9 +10222,9 @@ declare module "@mcpe/bridge" {
     /** @param commands 要执行的命令数组。含 setBlock、removeEntity 或 teleportEntity 的批次必须只有一条命令。 */
     /** @param options 当前不用于中断已入队命令。 */
     enqueue(commands: readonly GameCommand[], options?: RequestOptions): Promise<CommandBatchResult>;
-    /** 查询该世界中的实体值快照。当前宿主支持实体类型、空间范围和数量限制，暂不支持标签过滤。结果始终为数据副本。 */
+    /** 查询该世界中的实体值快照。支持显式已创建维度、实体类型、空间范围和数量限制，暂不支持标签过滤。默认 Mob 分类包含 Player，每个玩家只返回一次。 */
     /** @side both。需要 world.read。 */
-    /** @param filter 可选实体类型、标签、空间范围和数量上限，必须是对象。 */
+    /** @param filter 可选 dimensionId、type、within 与 limit，必须是对象。省略维度使用本地玩家维度，无本地玩家时使用 overworld。显式未知或尚未创建维度拒绝。 */
     /** @param options 当前不用于中断已入队的宿主请求。 */
     queryEntities(filter?: EntityFilter, options?: RequestOptions): Promise<readonly EntitySnapshot[]>;
     /** 在该世界生成实体，复用 entity.spawn.before/after 与完整目标复核。请求中的 worldId 由当前 World 句柄覆盖。 */
@@ -9990,6 +10380,23 @@ declare module "@mcpe/bridge" {
     getAttributes(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityAttributesSnapshot>;
     /** 读取该实体单个属性快照。 */
     getAttribute(dimensionId: DimensionId, name: string, options?: RequestOptions): Promise<EntityAttributeSnapshot>;
+    /** @side server。需要 world.write。向句柄绑定的任意 Entity 附加自定义属性，重复附加不重置当前值。 */
+    /** @param dimensionId 当前维度。 */
+    /** @param name 已注册的命名空间属性 ID。 */
+    /** @param options 兼容调用选项，不取消已入队操作。 */
+    attachAttribute(dimensionId: DimensionId, name: ItemIdentifier, options?: RequestOptions): Promise<EntityAttributeLifecycleResult>;
+    /** @side server。需要 world.write。移除自定义属性或未激活记录，内建属性不能移除。 */
+    /** @param dimensionId 当前维度。 */
+    /** @param name 自定义属性 ID。 */
+    /** @param options 兼容调用选项。 */
+    removeAttribute(dimensionId: DimensionId, name: ItemIdentifier, options?: RequestOptions): Promise<EntityAttributeLifecycleResult>;
+    /** @side server。需要 world.write。保留当前值，按新默认基值与 modifier 重算范围并裁剪当前值。 */
+    /** @param dimensionId 当前维度。 */
+    /** @param name 已附加的属性名称。 */
+    /** @param range 三个有限 float 基值 min/default/max。 */
+    /** @param options 兼容调用选项，经过 entity.attribute.range.set.before/after。 */
+    setAttributeRange(dimensionId: DimensionId, name: string, range: EntityAttributeRange,
+      options?: RequestOptions): Promise<EntityAttributeLifecycleResult>;
     /** @side both。需要 world.write；设置每 tick 世界位移值，服务端向相关客户端发送 SetEntityMotionPacket。 */
     /** @param dimensionId 实体当前维度，支持 overworld、nether 和已创建的自定义维度。 */
     /** @param velocity 有限的 x/y/z 世界位移向量，每分量绝对值不超过 10。 */
@@ -10053,6 +10460,28 @@ declare module "@mcpe/bridge" {
     /** @param seconds 点燃持续秒数，必须为 1 到 1638 的整数。 */
     /** @param options 普通宿主写请求入队后不支持通过 signal/timeoutMs 中断；before 事件 gate 仍可取消。 */
     setOnFire(dimensionId: DimensionId, seconds: number, options?: RequestOptions): Promise<EntityWriteResult>;
+    /** 熄灭此句柄对应的活动 Entity，支持玩家。结果包含实际 changed 与 current。 */
+    /** @side server。需要 world.write，经过 entity.fire.extinguish.before/after 与完整原生状态复核。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param options 兼容调用选项，不取消已入队操作。 */
+    extinguish(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityExtinguishMutationResult>;
+    /** 点燃此句柄对应的 TNT、TNT矿车或 Creeper，保留各自原生计时与副作用。 */
+    /** @side server。需要 world.write，复用过程式接口的可取消门禁和完整状态复核。 */
+    /** @param dimensionId 实体当前所在的原版或已创建自定义维度。 */
+    /** @param options 兼容调用选项，不取消已入队操作。 */
+    primeExplosion(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityExplosionPrimeMutationResult>;
+    /** 修改此TNT或TNT矿车的实际剩余引信，保留原生后续爆炸流程。 */
+    /** @side server。需要world.write，经过entity.explosion.fuse.set.before/after与完整实例/组件/区块/计时复核。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param ticks 整数0..2147483647，null解除点燃，0下一原生tick起爆。 */
+    /** @param options 兼容调用选项，不取消已入队操作。 */
+    setExplosionFuseTicks(dimensionId: DimensionId, ticks: number | null, options?: RequestOptions): Promise<EntityExplosionFuseMutationResult>;
+    /** 设置或清除此Creeper的充能标志，返回实际changed与current。 */
+    /** @side server。需要world.write，经过可取消的entity.creeper.powered.set.before及结果after。 */
+    /** @param dimensionId 实体当前所在维度。 */
+    /** @param powered 是否充能，必须为布尔值。 */
+    /** @param options 兼容调用选项，不取消已入队操作。 */
+    setCreeperPowered(dimensionId: DimensionId, powered: boolean, options?: RequestOptions): Promise<EntityCreeperPoweredMutationResult>;
     /** 写入该实体属性当前值，经过 entity.attribute.set.before/after gate。 */
     setAttribute(dimensionId: DimensionId, name: string, value: number, options?: RequestOptions): Promise<EntityWriteResult>;
     /** 添加原生属性修饰器，同 UUID 在同一属性中必须唯一，需要服务端 world.write。 */
@@ -10570,7 +10999,7 @@ declare module "@mcpe/bridge" {
     registerSound(definition: SoundRegistryDefinition): Promise<RegistryResult>;
     /** @side server。需要 registry.lootTable。自定义方块通过 loot.table 引用加权掉落表。 */
     registerLootTable(definition: LootTableRegistryDefinition): Promise<RegistryResult>;
-    /** @side server。需要 registry.custom；登记任意模组内容类型的 JSON 定义。未实现原生适配器的类型保持为注册描述。 */
+    /** @side server。attribute 使用 registry.attribute，其他类型使用 registry.custom；登记模组内容类型的 JSON 定义。未实现原生适配器的类型保持为注册描述。 */
     /** @param kind 小写内容类型名，最多 64 个字符，内置类型使用专用注册方法。 */
     /** @param definition 当前模组命名空间中的资源 ID、可选名称和扩展 JSON 数据。 */
     registerCustom(kind: "block_entity", definition: BlockEntityRegistryDefinition): Promise<RegistryResult>;
@@ -10578,6 +11007,10 @@ declare module "@mcpe/bridge" {
     registerCustom(kind: "structure", definition: WorldStructureRegistryDefinition): Promise<RegistryResult>;
     /** @side server。需要 registry.custom；使用已初始化的方块，在生成新地形时应用。 */
     registerCustom(kind: "dimension", definition: DimensionRegistryDefinition): Promise<RegistryResult>;
+    /** @side server。需要 registry.attribute；验证有限 min/default/max、默认clientSyncable/persistent=true以及精确entityTypes自动附加规则。 */
+    /** @param kind 原生自定义属性类型。 */
+    /** @param definition 当前模组命名空间内的定义，注册冻结后拒绝。 */
+    registerCustom(kind: "attribute", definition: AttributeRegistryDefinition): Promise<RegistryResult>;
     /** 在新生成区块应用替换规则。 */
     registerCustom(kind: "terrain_rule", definition: TerrainRuleRegistryDefinition): Promise<RegistryResult>;
     /** @side server。需要 registry.custom。在同一区块内生成具名结构。 */
