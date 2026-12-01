@@ -12,6 +12,8 @@
 
 函数表当前是 0.2 Draft。它描述计划中的宿主契约，实际引擎实现需要匹配这些接口和 ABI 后才能发布稳定版本。当前引擎目标最低 Android API 24。
 
+声明审计覆盖 533 个导出接口中的 610 个方法签名、1671 个方法参数，以及 14 个构造签名的 10 个参数，参数均提供中文 `@param`。方法重载分别计数，继承方法只在声明处计算。返回的订阅、事件控制、指令注册和 Java/Native 句柄方法也有独立示例，平台原生 Promise 使用 JavaScript 的标准语义。各页面的接入状态、权限、执行侧和协议要求说明对应能力的实际运行边界。
+
 JavaScript 模组可用 `require("@mcpe/lib/库ID")` 导入 `libraryDependencies` 中声明的 `kind: "js"` 库。宿主按清单选中版本，在消费者的 VM 中加载提供者声明的 `entry`，并为每个消费者保留独立的模块缓存。可选库不可用时，导入与 `require.resolve()` 会同步抛出 `JS_LIBRARY_NOT_AVAILABLE`。库作者可提供专用的 TypeScript 声明描述其导出。
 
 Android 上可用 `Java.library(库ID).type(类名)` 访问已声明的 `kind: "dex"` 库定义的公开类，需要 `java.call`。选择同一提供者和库 ID 的模组复用其 `DexClassLoader`。生成的对象句柄属于调用方模组。

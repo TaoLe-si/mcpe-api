@@ -2373,21 +2373,16 @@ const apiEntries = [
     "example": "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst result = await mcpe.registry.materializeCustom(\"component\");\nconsole.log(result.kind, result.frozen, result.revision, result.entries.length);"
   },
   {
-    id: "mcpe.Registry",
-    category: "oop",
-    status: "partial",
-    signature:
-      "mcpe.registry.registerBlock(definition: BlockRegistryDefinition): Promise<RegistryResult>; registerItem(definition: ItemRegistryDefinition): Promise<RegistryResult>; registerEntity(definition: EntityRegistryDefinition): Promise<RegistryResult>; registerFluid(definition: FluidRegistryDefinition): Promise<RegistryResult>; registerEnchantment(definition: EnchantmentRegistryDefinition): Promise<RegistryResult>; registerEffect(definition: EffectRegistryDefinition): Promise<RegistryResult>; registerRecipe(definition: RecipeRegistryDefinition): Promise<RegistryResult>; registerParticle(definition: ParticleRegistryDefinition): Promise<RegistryResult>; registerSound(definition: SoundRegistryDefinition): Promise<RegistryResult>; registerLootTable(definition: LootTableRegistryDefinition): Promise<RegistryResult>; registerCustom(kind: string, definition: ExtensibleRegistryDefinition): Promise<RegistryResult>; get(kind: string, id: string): Promise<RegistryResult>; find(kind: string, id: string): Promise<RegistryResult>; list(kind?: string): Promise<RegistryListResult>; materializeCustom(kind: string): Promise<RegistryMaterializeResult>; getEnchantmentDefinition(resourceId): Promise<EnchantmentDefinitionSnapshot>; getEnchantmentCosts(resourceId, level): Promise<EnchantmentCostsSnapshot>",
-    description:
-      "冻结的内容注册 facade。方法复用 Game.registry 路由并返回 RegistryResult，list 返回带 revision 和 entries 的 RegistryListResult。除专用内置类型外，可登记任意小写类型名及 JSON 定义。流体、附魔、效果、配方、粒子、声音和战利品表使用各自专用定义类型。配方支持 shaped/shapeless 3×3 与 smelting 并物化到原生配方表；流体注册物化动态/静态方块对及可选桶物品，客户端和服务端需加载一致定义；战利品表通过自定义方块的 loot.table 执行原生加权掉落，注册的声音由客户端活动资源包解析播放。其他尚无原生适配器的内容保留为线程安全注册表描述。",
-    returns:
-      "Promise<RegistryResult> / Promise<RegistryListResult> / Promise<RegistryMaterializeResult>",
-    thread: "Node -> 宿主注册队列 -> Node",
-    async: "异步 · server only",
-    errors:
-      "专用类型分别需要对应的 registry 权限，自定义类型需要 registry.custom，读取需要 registry.read。所有写入定义都要求资源 ID 属于当前模组命名空间。未实现适配器的类型只保存 JSON 定义，客户端和服务端需运行兼容引擎并加载匹配定义。",
-    example:
-      "const slab = await mcpe.registry.registerBlock({\n  id: \"example:slab\", name: \"半砖\", texture: \"example_slab_side\",\n  textures: { up: \"example_slab_top\", down: \"example_slab_bottom\" },\n  hardness: 2, explosionResistance: 6, loot: { table: \"example:slab_drops\" },\n  shape: { boxes: [{ min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 0.5, z: 1 } }], variants: [{ stateMask: 0x80, stateValue: 0x80, rotateYQuarterTurns: 1, scale: { x: 1, y: 0.8, z: 1 }, translation: { x: 0, y: 0.1, z: 0 } }] }\n});\nawait mcpe.registry.registerItem({ id: \"example:iron_plate\", name: \"铁板\", maxStackSize: 16 });\nconst recipe = await mcpe.registry.registerRecipe({ id: \"example:iron_plate_from_ingots\", name: \"铁板配方\", data: { type: \"shaped\", pattern: [\"II\", \"II\"], key: { I: \"minecraft:iron_ingot\" }, result: { id: \"example:iron_plate\", count: 1 } } });\nconst particle = await mcpe.registry.registerParticle({ id: \"example:spark\", name: \"火花\", data: { lifetimeTicks: 12 } });\nconst sound = await mcpe.registry.registerSound({ id: \"example:machine_hum\", name: \"机器运转\", data: { files: [\"sounds/example/machine_hum.ogg\"] } });\nconst loot = await mcpe.registry.registerLootTable({ id: \"example:slab_drops\", data: { pools: [{ rolls: 1, entries: [{ item: \"example:iron_plate\", weight: 1 }] }] } });\nconst customDefinition = await mcpe.registry.registerCustom(\"component\", { id: \"example:heat_sensor\", name: \"热量传感器\", data: { range: 12 } });\nconsole.log(slab.id, recipe.id, particle.id, sound.id, loot.id, customDefinition.id);",
+    "id": "mcpe.Registry",
+    "category": "oop",
+    "status": "partial",
+    "signature": "mcpe.registry.registerBlock(definition: BlockRegistryDefinition): Promise<RegistryResult>; registerItem(definition: ItemRegistryDefinition): Promise<RegistryResult>; registerEntity(definition: EntityRegistryDefinition): Promise<RegistryResult>; registerFluid(definition: FluidRegistryDefinition): Promise<RegistryResult>; registerEnchantment(definition: EnchantmentRegistryDefinition): Promise<RegistryResult>; registerEffect(definition: EffectRegistryDefinition): Promise<RegistryResult>; registerRecipe(definition: RecipeRegistryDefinition): Promise<RegistryResult>; registerParticle(definition: ParticleRegistryDefinition): Promise<RegistryResult>; registerSound(definition: SoundRegistryDefinition): Promise<RegistryResult>; registerLootTable(definition: LootTableRegistryDefinition): Promise<RegistryResult>; registerCustom(kind: string, definition: ExtensibleRegistryDefinition): Promise<RegistryResult>; get(kind: string, id: string): Promise<RegistryResult>; find(kind: string, id: string): Promise<RegistryResult>; list(kind?: string): Promise<RegistryListResult>; materializeCustom(kind: string): Promise<RegistryMaterializeResult>; getEnchantmentDefinition(resourceId): Promise<EnchantmentDefinitionSnapshot>; getEnchantmentCosts(resourceId, level): Promise<EnchantmentCostsSnapshot>",
+    "description": "冻结的内容注册 facade。方法复用 Game.registry 路由并返回 RegistryResult，list 返回带 revision 和 entries 的 RegistryListResult。除专用内置类型外，可登记任意小写类型名及 JSON 定义。流体、附魔、效果、配方、粒子、声音和战利品表使用各自专用定义类型。配方支持 shaped/shapeless 3×3 与 smelting 并物化到原生配方表；流体注册物化动态/静态方块对及可选桶物品，客户端和服务端需加载一致定义；战利品表通过自定义方块的 loot.table 执行原生加权掉落，注册的声音由客户端活动资源包解析播放。其他尚无原生适配器的内容保留为线程安全注册表描述。",
+    "returns": "Promise<RegistryResult> / Promise<RegistryListResult> / Promise<RegistryMaterializeResult>",
+    "thread": "Node -> 宿主注册队列 -> Node",
+    "async": "异步 · server only",
+    "errors": "专用类型分别需要对应的 registry 权限，attribute 需要 registry.attribute，其余自定义类型需要 registry.custom，读取需要 registry.read。所有写入定义都要求资源 ID 属于当前模组命名空间。未实现适配器的类型只保存 JSON 定义，客户端和服务端需运行兼容引擎并加载匹配定义。",
+    "example": "const slab = await mcpe.registry.registerBlock({\n  id: \"example:slab\", name: \"半砖\", texture: \"example_slab_side\",\n  textures: { up: \"example_slab_top\", down: \"example_slab_bottom\" },\n  hardness: 2, explosionResistance: 6, loot: { table: \"example:slab_drops\" },\n  shape: { boxes: [{ min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 0.5, z: 1 } }], variants: [{ stateMask: 0x80, stateValue: 0x80, rotateYQuarterTurns: 1, scale: { x: 1, y: 0.8, z: 1 }, translation: { x: 0, y: 0.1, z: 0 } }] }\n});\nawait mcpe.registry.registerItem({ id: \"example:iron_plate\", name: \"铁板\", maxStackSize: 16 });\nconst recipe = await mcpe.registry.registerRecipe({ id: \"example:iron_plate_from_ingots\", name: \"铁板配方\", data: { type: \"shaped\", pattern: [\"II\", \"II\"], key: { I: \"minecraft:iron_ingot\" }, result: { id: \"example:iron_plate\", count: 1 } } });\nconst particle = await mcpe.registry.registerParticle({ id: \"example:spark\", name: \"火花\", data: { lifetimeTicks: 12 } });\nconst sound = await mcpe.registry.registerSound({ id: \"example:machine_hum\", name: \"机器运转\", data: { files: [\"sounds/example/machine_hum.ogg\"] } });\nconst loot = await mcpe.registry.registerLootTable({ id: \"example:slab_drops\", data: { pools: [{ rolls: 1, entries: [{ item: \"example:iron_plate\", weight: 1 }] }] } });\nconst customDefinition = await mcpe.registry.registerCustom(\"component\", { id: \"example:heat_sensor\", name: \"热量传感器\", data: { range: 12 } });\nconsole.log(slab.id, recipe.id, particle.id, sound.id, loot.id, customDefinition.id);"
   },
   {
     "id": "mcpe.Ui",
@@ -5601,20 +5596,16 @@ const apiEntries = [
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst result = await Game.registry.materializeCustom("component");\nconsole.log(result.kind, result.frozen, result.revision, result.entries.length);',
   },
   {
-    id: "Game.registry.registerCustom",
-    category: "registry",
-    status: "partial",
-    signature:
-      "Game.registry.registerCustom(kind: string, definition: ExtensibleRegistryDefinition): Promise<RegistryResult>",
-    description:
-      "登记模组内容定义。attribute 使用 registry.attribute，创建原生属性并支持全 Entity 附加、持久化与协商同步。dimension 通过 data.generator 选择 overworld 或 nether 基础生成器，在世界打开时为命名空间 ID 保存稳定整型槽位，临时卸载模组后保留目录与地形，已有槽位的生成器不可更改。block_entity 配置原生方块实体状态与槽位，structure 保存完整方块、BE、容器、ModData 和地图模板，terrain_rule 在新区块执行确定性方块替换。structure_generation 在单个新区块确定性选位，富模板在原生后处理后由游戏线程安装，内部连接重定位、每次生成分配新地图组，进度与映射随区块保存。",
-    returns: "Promise<RegistryResult>",
-    thread: "Node -> 线程安全注册表 -> Node",
-    async: "异步 · server 注册 · 可扩展类型",
-    errors:
-      "需要 registry.custom。kind 仅接受 1 到 64 个小写字母、数字、下划线、连字符或句点，资源 ID 必须属于当前模组命名空间。冻结后返回 REGISTRY_FROZEN，重复 ID 返回 REGISTRY_ID_CONFLICT。地形规则数据无效返回 TERRAIN_RULE_INVALID，超过 64 条返回 TERRAIN_RULE_LIMIT。",
-    example:
-      'const type = "example:counter_state";\nawait Promise.all([\n  Game.registry.registerCustom("block_entity", {\n    id: type,\n    data: {\n      defaultState: { type: "compound", value: { count: { type: "int", value: 0 } } },\n      container: { size: 9 }\n    }\n  }),\n  Game.registry.registerBlock({\n    id: "example:counter", name: "计数器", texture: "stone",\n    hardness: 1, explosionResistance: 3, blockEntity: type\n  })\n]);\nawait Game.registry.registerCustom("terrain_rule", {\n  id: "example:gravel_in_stone",\n  data: { dimension: "overworld", replace: { id: "minecraft:stone" }, result: { id: "minecraft:gravel" }, minY: 8, maxY: 36, chancePerMillion: 12000 }\n});\nawait Game.registry.registerCustom("structure", {\n  id: "example:counter_ruin",\n  data: { blocks: [{ offset: { x: 0, y: 0, z: 0 }, block: { id: "example:counter" } }] }\n});\nawait Game.registry.registerCustom("structure_generation", {\n  id: "example:counter_ruin_gen",\n  data: { structure: "example:counter_ruin", dimension: "overworld", minY: 64, maxY: 70, chancePerMillion: 15000 }\n});',
+    "id": "Game.registry.registerCustom",
+    "category": "registry",
+    "status": "partial",
+    "signature": "Game.registry.registerCustom(kind: string, definition: ExtensibleRegistryDefinition): Promise<RegistryResult>",
+    "description": "登记模组内容定义。attribute 使用 registry.attribute，创建原生属性并支持全 Entity 附加、持久化与协商同步。dimension 通过 data.generator 选择 overworld 或 nether 基础生成器，在世界打开时为命名空间 ID 保存稳定整型槽位，临时卸载模组后保留目录与地形，已有槽位的生成器不可更改。block_entity 配置原生方块实体状态与槽位，structure 保存完整方块、BE、容器、ModData 和地图模板，terrain_rule 在新区块执行确定性方块替换。structure_generation 在单个新区块确定性选位，富模板在原生后处理后由游戏线程安装，内部连接重定位、每次生成分配新地图组，进度与映射随区块保存。",
+    "returns": "Promise<RegistryResult>",
+    "thread": "Node -> 线程安全注册表 -> Node",
+    "async": "异步 · server 注册 · 可扩展类型",
+    "errors": "attribute 需要 registry.attribute，其余类型需要 registry.custom。kind 仅接受 1 到 64 个小写字母、数字、下划线、连字符或句点，资源 ID 必须属于当前模组命名空间。冻结后返回 REGISTRY_FROZEN，重复 ID 返回 REGISTRY_ID_CONFLICT。地形规则数据无效返回 TERRAIN_RULE_INVALID，超过 64 条返回 TERRAIN_RULE_LIMIT。",
+    "example": "const type = \"example:counter_state\";\nawait Promise.all([\n  Game.registry.registerCustom(\"block_entity\", {\n    id: type,\n    data: {\n      defaultState: { type: \"compound\", value: { count: { type: \"int\", value: 0 } } },\n      container: { size: 9 }\n    }\n  }),\n  Game.registry.registerBlock({\n    id: \"example:counter\", name: \"计数器\", texture: \"stone\",\n    hardness: 1, explosionResistance: 3, blockEntity: type\n  })\n]);\nawait Game.registry.registerCustom(\"terrain_rule\", {\n  id: \"example:gravel_in_stone\",\n  data: { dimension: \"overworld\", replace: { id: \"minecraft:stone\" }, result: { id: \"minecraft:gravel\" }, minY: 8, maxY: 36, chancePerMillion: 12000 }\n});\nawait Game.registry.registerCustom(\"structure\", {\n  id: \"example:counter_ruin\",\n  data: { blocks: [{ offset: { x: 0, y: 0, z: 0 }, block: { id: \"example:counter\" } }] }\n});\nawait Game.registry.registerCustom(\"structure_generation\", {\n  id: \"example:counter_ruin_gen\",\n  data: { structure: \"example:counter_ruin\", dimension: \"overworld\", minY: 64, maxY: 70, chancePerMillion: 15000 }\n});"
   },
   {
     id: "Game.registry.get",
@@ -5708,18 +5699,15 @@ const apiEntries = [
     "example": "if (!(await Runtime.hasClientSurface())) throw new Error(\"CLIENT_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.connected) throw new Error(\"WORLD_NOT_CONNECTED\");\nawait Game.ui.toast(\"加载完成\");"
   },
   {
-    id: "Game.ui.showDialog",
-    category: "ui",
-    signature: "Game.ui.showDialog(definition: UiDialogDefinition, options?: RequestOptions): Promise<UiDialogChoice>",
-    description:
-      "打开原生对话框。传入 title、message、acceptLabel 和可选的 declineLabel。省略 declineLabel 可只显示一个按钮。打开前触发 ui.dialog.show.before，打开结果发给 ui.dialog.show.after，玩家的选择通过 Promise 返回。",
-    returns: 'Promise<"accepted" | "declined" | "dismissed">',
-    thread: "Node → 游戏界面线程 → Node",
-    async: "异步 · client only",
-    errors:
-      "需要 ui.message 和已连接客户端。标题或按钮为空、文本含 NUL、正文超过 4096 UTF-8 字节、标题超过 512 字节或按钮文本超过 128 字节时返回 UI_DIALOG_INVALID_DEFINITION。before 可取消，最多等待 20 游戏 tick。断开连接或停止宿主会拒绝等待中的调用。",
-    example:
-      'events.before("ui.dialog.show.before", event => {\n  if (event.data.dialog.title === "重复任务") event.cancel("任务已打开");\n});\nevents.after("ui.dialog.show.after", event => {\n  console.log(event.data.dialog.title, event.data.accepted);\n});\nconst choice = await Game.ui.showDialog({\n  title: "开始挑战", message: "现在进入挑战吗？",\n  acceptLabel: "开始", declineLabel: "稍后"\n});\nif (choice === "accepted") console.log("玩家选择开始");',
+    "id": "Game.ui.showDialog",
+    "category": "ui",
+    "signature": "Game.ui.showDialog(definition: UiDialogDefinition, options?: RequestOptions): Promise<UiDialogChoice>",
+    "description": "打开原生对话框。传入 title、message、acceptLabel 和可选的 declineLabel。省略 declineLabel 可只显示一个按钮。打开前触发 ui.dialog.show.before，打开结果发给 ui.dialog.show.after，玩家的选择通过 Promise 返回。",
+    "returns": "Promise<\"accepted\" | \"declined\" | \"dismissed\">",
+    "thread": "Node → 游戏界面线程 → Node",
+    "async": "异步 · client only",
+    "errors": "需要 ui.message、活动世界和可用的客户端表面。标题或按钮为空、文本含 NUL、正文超过 4096 UTF-8 字节、标题超过 512 字节或按钮文本超过 128 字节时返回 UI_DIALOG_INVALID_DEFINITION。before 可取消，最多等待 20 游戏 tick。断开连接或停止宿主会拒绝等待中的调用。 缺少客户端表面或清单为 server 时返回 CLIENT_ONLY_API。",
+    "example": "events.before(\"ui.dialog.show.before\", event => {\n  if (event.data.dialog.title === \"重复任务\") event.cancel(\"任务已打开\");\n});\nevents.after(\"ui.dialog.show.after\", event => {\n  console.log(event.data.dialog.title, event.data.accepted);\n});\nconst choice = await Game.ui.showDialog({\n  title: \"开始挑战\", message: \"现在进入挑战吗？\",\n  acceptLabel: \"开始\", declineLabel: \"稍后\"\n});\nif (choice === \"accepted\") console.log(\"玩家选择开始\");"
   },
   {
     "id": "Game.ui.playSound",
@@ -6406,19 +6394,15 @@ const apiEntries = [
     example: 'const { removed } = await Render.removeLayer("quest");\nconsole.log(removed);',
   },
   {
-    id: "Render.submit",
-    category: "render",
-    signature:
-      'Render.submit(passId: "hud", commands: readonly RenderCommand[], options?: RequestOptions): Promise<RenderReceipt>',
-    description:
-      "向客户端 HUD 提交有序绘制批次。text 绘制带阴影的文本，rect 填充纯色矩形，progress 从左到右填充进度，texture 将活动资源包中的完整纹理缩放到目标矩形。提交使用独立无界队列，绘制回执经 Node 完成队列返回。",
-    returns: "Promise<RenderReceipt>",
-    thread: "HUD render thread -> Node completion queue",
-    async: "异步入队 · client only",
-    errors:
-      "需要 render.submit 和客户端世界连接。其他通道返回 RENDER_PASS_UNSUPPORTED，未知操作返回 RENDER_COMMAND_UNSUPPORTED，结构错误返回 INVALID_RENDER_COMMAND。文本必须非空，超过 4096 UTF-8 字节会返回 RENDER_TEXT_TOO_LARGE。坐标和矩形边界必须在 ±32768 内，宽高须为有限正数且不超过 32768。颜色使用 #RRGGBB 或 #RRGGBBAA，fraction 使用 0 到 1。纹理路径必须以 textures/ 开头，路径无效返回 INVALID_RENDER_TEXTURE，加载不到纹理时整批以 RENDER_TEXTURE_NOT_FOUND 拒绝。未连接、服务端、世界关闭或宿主停止分别返回 WORLD_NOT_CONNECTED、CLIENT_ONLY_API、WORLD_CLOSED 或 ENGINE_STOPPING。",
-    example:
-      'const receipt = await Render.submit("hud", [\n  { op: "rect", x: 8, y: 8, width: 120, height: 36, color: "#121922d9" },\n  { op: "texture", texture: "textures/ui/mod_badge.png", x: 12, y: 12, width: 12, height: 12 },\n  { op: "text", text: "任务进度", x: 28, y: 14, color: "#ffffff" },\n  { op: "progress", x: 12, y: 30, width: 112, height: 8, color: "#55cc88", backgroundColor: "#334455", fraction: 0.65 }\n]);\nconsole.log(receipt.frameId);',
+    "id": "Render.submit",
+    "category": "render",
+    "signature": "Render.submit(passId: \"hud\", commands: readonly RenderCommand[], options?: RequestOptions): Promise<RenderReceipt>",
+    "description": "向客户端 HUD 提交有序绘制批次。text 绘制带阴影的文本，rect 填充纯色矩形，progress 从左到右填充进度，texture 将活动资源包中的完整纹理缩放到目标矩形。提交使用独立无界队列，绘制回执经 Node 完成队列返回。",
+    "returns": "Promise<RenderReceipt>",
+    "thread": "HUD render thread -> Node completion queue",
+    "async": "异步入队 · client only",
+    "errors": "需要 render.submit、活动世界和可用的客户端表面。其他通道返回 RENDER_PASS_UNSUPPORTED，未知操作返回 RENDER_COMMAND_UNSUPPORTED，结构错误返回 INVALID_RENDER_COMMAND。文本必须非空，超过 4096 UTF-8 字节会返回 RENDER_TEXT_TOO_LARGE。坐标和矩形边界必须在 ±32768 内，宽高须为有限正数且不超过 32768。颜色使用 #RRGGBB 或 #RRGGBBAA，fraction 使用 0 到 1。纹理路径必须以 textures/ 开头，路径无效返回 INVALID_RENDER_TEXTURE，加载不到纹理时整批以 RENDER_TEXTURE_NOT_FOUND 拒绝。未连接、缺少客户端表面或清单为 server、世界关闭或宿主停止分别返回 WORLD_NOT_CONNECTED、CLIENT_ONLY_API、WORLD_CLOSED 或 ENGINE_STOPPING。",
+    "example": "const receipt = await Render.submit(\"hud\", [\n  { op: \"rect\", x: 8, y: 8, width: 120, height: 36, color: \"#121922d9\" },\n  { op: \"texture\", texture: \"textures/ui/mod_badge.png\", x: 12, y: 12, width: 12, height: 12 },\n  { op: \"text\", text: \"任务进度\", x: 28, y: 14, color: \"#ffffff\" },\n  { op: \"progress\", x: 12, y: 30, width: 112, height: 8, color: \"#55cc88\", backgroundColor: \"#334455\", fraction: 0.65 }\n]);\nconsole.log(receipt.frameId);"
   },
   {
     id: "Storage.get",
@@ -8560,7 +8544,7 @@ apiEntries.push(
     "returns": "Promise<\"accepted\" | \"declined\" | \"dismissed\">",
     "thread": "Node → 游戏界面线程 → Node",
     "async": "异步 · client only",
-    "errors": "需要 ui.message 和已连接客户端。标题或按钮为空、文本含 NUL、正文超过 4096 UTF-8 字节、标题超过 512 字节或按钮文本超过 128 字节时返回 UI_DIALOG_INVALID_DEFINITION。before 可取消，最多等待 20 游戏 tick。断开连接或停止宿主会拒绝等待中的调用。 模组卸载后调用以 MOD_UNLOADED 拒绝。",
+    "errors": "需要 ui.message、活动世界和可用的客户端表面。标题或按钮为空、文本含 NUL、正文超过 4096 UTF-8 字节、标题超过 512 字节或按钮文本超过 128 字节时返回 UI_DIALOG_INVALID_DEFINITION。before 可取消，最多等待 20 游戏 tick。断开连接或停止宿主会拒绝等待中的调用。 模组卸载后调用以 MOD_UNLOADED 拒绝。 缺少客户端表面或清单为 server 时返回 CLIENT_ONLY_API。",
     "example": "if (!(await Runtime.hasClientSurface())) throw new Error(\"CLIENT_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.connected) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst ui = new mcpe.Ui();\nconst choice = await ui.showDialog({\n  title: \"开始挑战\", message: \"现在进入挑战吗？\",\n  acceptLabel: \"开始\", declineLabel: \"稍后\"\n});\nconsole.log(choice);",
     "side": "client"
   },
@@ -8779,7 +8763,7 @@ apiEntries.push(
     "returns": "Promise<RenderReceipt>",
     "thread": "HUD render thread -> Node completion queue",
     "async": "异步入队 · client only",
-    "errors": "需要 render.submit 和客户端世界连接。其他通道返回 RENDER_PASS_UNSUPPORTED，未知操作返回 RENDER_COMMAND_UNSUPPORTED，结构错误返回 INVALID_RENDER_COMMAND。文本必须非空，超过 4096 UTF-8 字节会返回 RENDER_TEXT_TOO_LARGE。坐标和矩形边界必须在 ±32768 内，宽高须为有限正数且不超过 32768。颜色使用 #RRGGBB 或 #RRGGBBAA，fraction 使用 0 到 1。纹理路径必须以 textures/ 开头，路径无效返回 INVALID_RENDER_TEXTURE，加载不到纹理时整批以 RENDER_TEXTURE_NOT_FOUND 拒绝。未连接、缺少客户端表面或清单为 server、世界关闭或宿主停止分别返回 WORLD_NOT_CONNECTED、CLIENT_ONLY_API、WORLD_CLOSED 或 ENGINE_STOPPING。 模组卸载后新调用返回 MOD_UNLOADED。普通请求选项保持已入队绘制的生命周期处理。",
+    "errors": "需要 render.submit、活动世界和可用的客户端表面。其他通道返回 RENDER_PASS_UNSUPPORTED，未知操作返回 RENDER_COMMAND_UNSUPPORTED，结构错误返回 INVALID_RENDER_COMMAND。文本必须非空，超过 4096 UTF-8 字节会返回 RENDER_TEXT_TOO_LARGE。坐标和矩形边界必须在 ±32768 内，宽高须为有限正数且不超过 32768。颜色使用 #RRGGBB 或 #RRGGBBAA，fraction 使用 0 到 1。纹理路径必须以 textures/ 开头，路径无效返回 INVALID_RENDER_TEXTURE，加载不到纹理时整批以 RENDER_TEXTURE_NOT_FOUND 拒绝。未连接、缺少客户端表面或清单为 server、世界关闭或宿主停止分别返回 WORLD_NOT_CONNECTED、CLIENT_ONLY_API、WORLD_CLOSED 或 ENGINE_STOPPING。 模组卸载后新调用返回 MOD_UNLOADED。普通请求选项保持已入队绘制的生命周期处理。",
     "example": "if (!(await mcpe.runtime.hasClientSurface())) throw new Error(\"CLIENT_ONLY_API\");\nif (!(await mcpe.runtime.connection()).connected) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst receipt = await mcpe.render.submit(\"hud\", [\n  { op: \"rect\", x: 8, y: 8, width: 120, height: 30, color: \"#121922d9\" },\n  { op: \"text\", text: \"任务进度\", x: 12, y: 12, color: \"#ffffff\" },\n  { op: \"progress\", x: 12, y: 26, width: 112, height: 8,\n    color: \"#55cc88\", backgroundColor: \"#334455\", fraction: 0.65 }\n]);\nconsole.log(receipt.frameId, receipt.commandCount);",
     "side": "client"
   },
@@ -9277,6 +9261,105 @@ apiEntries.push(
     async: "同步构造",
     errors: "必填标识为空或类型无效时同步抛 TypeError。方块实体工厂还检查整数坐标与原生方块范围。创建句柄无需宿主权限，后续方法按各自契约检查连接、目标、执行侧和权限。",
     example: "if (!await Runtime.isServer()) throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst command = mcpe.command(world.id, \"timeset 6000\");\nconsole.log(await command.execute());"
+  }
+);
+
+apiEntries.push(
+  {
+    "id": "ModAbortSignal.addEventListener",
+    "category": "events",
+    "side": "both",
+    "signature": "signal.addEventListener(type: \"abort\", listener: () => void): void",
+    "description": "在取消信号上注册 abort 监听器。事件、指令上下文和少数 Node 侧操作提供这一信号，回调在 Node 线程执行。事件作用域结束、请求取消或生命周期变化可触发 abort，原因保存在 signal.reason。已经进入 aborted 状态后再注册监听器时，应先读取 aborted 处理当前状态。",
+    "returns": "void",
+    "thread": "Node isolate",
+    "async": "同步注册监听器",
+    "errors": "type 使用 abort。无需宿主能力权限，回调异常遵循 Node 事件处理行为。订阅选项的 signal 只解除对应事件订阅，普通宿主请求的 signal 沿用该 API 的实际支持范围。",
+    "example": "const controller = new AbortController();\nconst signal: import(\"@mcpe/api\").ModAbortSignal = controller.signal;\nconst onAbort = () => console.log(signal.aborted, signal.reason);\nsignal.addEventListener(\"abort\", onAbort);\ncontroller.abort(\"example-stop\");"
+  },
+  {
+    "id": "ModAbortSignal.removeEventListener",
+    "category": "events",
+    "side": "both",
+    "signature": "signal.removeEventListener(type: \"abort\", listener: () => void): void",
+    "description": "从取消信号移除先前注册的 abort 监听器。listener 必须是注册时的同一个函数引用。移除后信号仍保留自己的 aborted 与 reason 状态，后续取消不会再调用该监听器。",
+    "returns": "void",
+    "thread": "Node isolate",
+    "async": "同步移除监听器",
+    "errors": "type 使用 abort。未注册的函数和重复移除均安全，无需宿主能力权限。",
+    "example": "const controller = new AbortController();\nconst signal: import(\"@mcpe/api\").ModAbortSignal = controller.signal;\nlet calls = 0;\nconst onAbort = () => { calls += 1; };\nsignal.addEventListener(\"abort\", onAbort);\nsignal.removeEventListener(\"abort\", onAbort);\ncontroller.abort(\"example-stop\");\nconsole.log(calls, signal.aborted); // 0, true"
+  },
+  {
+    "id": "Subscription.unsubscribe",
+    "category": "events",
+    "side": "both",
+    "signature": "subscription.unsubscribe(): void",
+    "description": "解除 on、once、before 或 after 返回的订阅，立即将 active 设为 false，并移除关联的取消信号监听器。重复调用安全，已经开始的事件回调继续完成，后续派发跳过该订阅。",
+    "returns": "void",
+    "thread": "Node isolate",
+    "async": "同步取消订阅",
+    "errors": "无需宿主能力权限。模组卸载时所有订阅自动失效，之后仍可幂等调用。",
+    "example": "const subscription = events.on<{ value: number }>(\"example:changed\", data => {\n  console.log(data.value);\n});\nawait events.dispatch(\"example:changed\", { value: 1 });\nsubscription.unsubscribe();\nconsole.log(subscription.active); // false"
+  },
+  {
+    "id": "Subscription.cancel",
+    "category": "events",
+    "side": "both",
+    "signature": "subscription.cancel(): void",
+    "description": "unsubscribe 的现有兼容别名。同步解除订阅并将 active 设为 false，重复调用安全。回调已经开始执行时会继续完成，后续事件派发跳过该订阅。",
+    "returns": "void",
+    "thread": "Node isolate",
+    "async": "同步取消订阅",
+    "errors": "无需宿主能力权限。模组卸载后仍保持幂等。",
+    "example": "const subscription = events.on(\"example:changed\", () => console.log(\"收到变化\"));\nsubscription.cancel();\nconsole.log(subscription.active); // false\nawait events.dispatch(\"example:changed\", { value: 1 });"
+  },
+  {
+    "id": "BeforeEvent.cancel",
+    "category": "events",
+    "side": "both",
+    "signature": "event.cancel(reason?: string): boolean",
+    "description": "在 before 阶段取消本次事件默认行为，保存可选原因并立即返回是否首次取消成功。重复取消或 before 阶段已结束时返回 false。宿主游戏门禁会聚合全部已加载模组，任一取消使该动作拒绝，并由 after 报告结果。",
+    "returns": "boolean",
+    "thread": "Node isolate",
+    "async": "同步设置取消状态",
+    "errors": "无需额外能力权限。取消状态不会强行终止已经运行的异步回调。生命周期观察事件的 before 无法追溯撤销已经完成的原生动作。",
+    "example": "const subscription = events.before<{ allowed: boolean }>(\"example:review\", event => {\n  if (!event.data.allowed) console.log(event.cancel(\"条件未满足\"));\n});\nconst result = await events.dispatch(\"example:review\", { allowed: false });\nconsole.log(result.canceled, result.cancellationReason);\nsubscription.unsubscribe();"
+  },
+  {
+    "id": "BeforeEvent.preventDefault",
+    "category": "events",
+    "side": "both",
+    "signature": "event.preventDefault(reason?: string): boolean",
+    "description": "BeforeEvent.cancel 的兼容别名，共享同一取消状态和原因。首次在 before 阶段取消返回 true，重复取消或阶段结束后返回 false。after 仍会收到取消结果。",
+    "returns": "boolean",
+    "thread": "Node isolate",
+    "async": "同步设置取消状态",
+    "errors": "沿用 cancel 的阶段和生命周期限制，无需额外能力权限。",
+    "example": "const subscription = events.before(\"example:blocked\", event => {\n  const first = event.preventDefault(\"暂时关闭\");\n  const second = event.cancel(\"重复取消\");\n  console.log(first, second); // true, false\n});\nconst result = await events.dispatch(\"example:blocked\", {});\nconsole.log(result.canceled);\nsubscription.unsubscribe();"
+  },
+  {
+    "id": "BeforeEvent.waitUntil",
+    "category": "events",
+    "side": "both",
+    "signature": "event.waitUntil(promise: PromiseLike<unknown>): void",
+    "description": "在当前 before 监听器返回前登记异步检查。调度器等待监听器自身及登记的 Promise 完成后再继续默认阶段。Promise 拒绝或监听器等待超时会取消本次 before，错误交给模组运行时处理。EventListenerOptions.timeoutMs 控制监听器等待，宿主门禁另有实际的游戏 tick 生命周期。",
+    "returns": "void",
+    "thread": "Node isolate",
+    "async": "同步登记异步等待",
+    "errors": "监听器已返回或等待已结束后调用会抛出 waitUntil must be called while its before listener is active。取消或超时不会强行终止 JS Promise，异步检查应监听 event.signal 结束自身工作。",
+    "example": "const subscription = events.before(\"example:review\", event => {\n  event.waitUntil(Promise.resolve().then(() => {\n    console.log(\"异步检查完成\");\n  }));\n}, { timeoutMs: 1000 });\nconst result = await events.dispatch(\"example:review\", {});\nconsole.log(result.canceled); // false\nsubscription.unsubscribe();"
+  },
+  {
+    "id": "RegistrationHandle.unregister",
+    "category": "commands",
+    "side": "server",
+    "signature": "registration.unregister(): Promise<void>",
+    "description": "注销 Game.command.register 或 mcpe.commands.register 返回的指令登记。立即停用 Node 回调，向进行中的调用发送 COMMAND_UNREGISTERED 取消信号，再等待 ready 完成后移除原生指令。重复调用共享同一个注销 Promise，注册失败时注销仍可完成。",
+    "returns": "Promise<void>",
+    "thread": "Node -> 服务端指令表 -> Node",
+    "async": "异步 · 幂等注销",
+    "errors": "沿用 command.register 权限与服务端要求。宿主注销失败时 Promise 以对应错误拒绝，模组卸载会自动注销。已开始的 handler 应检查 context.signal，停止自己的异步工作。",
+    "example": "// 清单声明 command.register，在已连接的服务端世界运行。\nif (!(await Runtime.isServer())) throw new Error(\"SERVER_ONLY_API\");\nconst registration = Game.command.register({\n  name: \"example_temporary\", description: \"临时示例指令\"\n}, async context => ({ success: !context.signal.aborted, message: \"完成\" }));\nawait registration.ready;\nawait registration.unregister();\nconsole.log(registration.active); // false"
   }
 );
 

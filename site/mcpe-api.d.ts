@@ -184,7 +184,7 @@ declare module "@mcpe/bridge" {
     readonly aborted: boolean;
     /** 取消原因，可能为空。 */
     readonly reason?: string;
-    /** 注册一次 abort 监听器。回调始终在 Node 线程运行。 */
+    /** 注册 abort 监听器。回调始终在 Node 线程运行。 */
     /** @param type 只能传入 "abort"。 */
     /** @param listener 取消时执行的回调。 */
     addEventListener(type: "abort", listener: () => void): void;
@@ -230,6 +230,8 @@ declare module "@mcpe/bridge" {
     readonly active: boolean;
     /** 幂等地取消订阅。正在执行的监听器不会被强行终止，模组卸载会使所有订阅失效。 */
     unsubscribe(): void;
+    /** unsubscribe 的兼容别名，同步取消订阅并返回 undefined。 */
+    cancel(): void;
   }
 
   /** 宿主生命周期事件的载荷映射。 */
@@ -9162,7 +9164,7 @@ declare module "@mcpe/bridge" {
   /** client 方法需要客户端表面与活动世界。本地房主的 both 模组可在 Runtime.side 为 server 时使用，由宿主转发到客户端表面。server 方法在权威世界发送消息。 */
   export interface GameUiApi {
     /**
-     * @side client。需要 ui.message，且需连接客户端世界。打开前触发可取消的 ui.dialog.show.before。
+     * @side client。需要 ui.message、活动世界和可用的客户端表面。打开前触发可取消的 ui.dialog.show.before。
      * @param definition 对话框标题、正文、确认按钮和可选第二个按钮。
      * @param options 调用选项。已入队的对话框由游戏生命周期或玩家操作结束。
      * @returns 玩家选择。连接关闭或引擎停止时 Promise 拒绝。
@@ -9887,7 +9889,7 @@ declare module "@mcpe/bridge" {
     removeLayer(layerId: string, options?: RequestOptions): Promise<RenderLayerRemovalReceipt>;
     /**
      * 向 HUD 提交按顺序绘制的命令。纹理缺失时整批以 RENDER_TEXTURE_NOT_FOUND 拒绝。
-     * @side client。需要 render.submit，且需连接客户端世界。
+     * @side client。需要 render.submit、活动世界和可用的客户端表面。
      * @param passId 渲染通道标识，使用 "hud"。
      * @param commands 由 text、rect、progress 或 texture 绘制命令组成的数组。
      * @param options 调用选项。signal 和 timeoutMs 对已入队绘制无效。
@@ -11455,14 +11457,24 @@ declare module "@mcpe/bridge" {
     readonly Android: AndroidApi;
     readonly Native: NativeApi;
     /** 世界构造器和值句柄工厂。 */
+    /** @param worldId 非空世界标识，保存为冻结值，后续调用由宿主复核。 */
     readonly World: new (worldId: WorldId) => World;
     /** 实体构造器。 */
+    /** @param worldId 实体所属的非空世界标识。 */
+    /** @param entityId 实体十进制 EntityUniqueID 字符串，不能为空。 */
     readonly Entity: new (worldId: WorldId, entityId: EntityId) => Entity;
     /** 玩家构造器。 */
+    /** @param worldId 玩家所属的非空世界标识。 */
+    /** @param playerId 玩家名或十进制 EntityUniqueID，省略或空字符串表示当前实例本地玩家。 */
     readonly Player: new (worldId: WorldId, playerId?: PlayerId) => Player;
     /** 方块实体构造器。 */
+    /** @param worldId 方块实体所属的非空世界标识。 */
+    /** @param dimensionId 方块实体所在的已创建维度资源 ID。 */
+    /** @param position 有限整数方块坐标，构造时复制并冻结。 */
     readonly BlockEntity: new (worldId: WorldId, dimensionId: DimensionId, position: Vec3i) => BlockEntity;
     /** 指令构造器。 */
+    /** @param worldId 目标权威世界的非空标识。 */
+    /** @param command 已安装模组指令的非空文本，不含前缀斜线。 */
     readonly Command: new (worldId: WorldId, command: string) => Command;
     /** 指令 service 构造器。 */
     readonly Commands: new () => Commands;
@@ -11472,6 +11484,7 @@ declare module "@mcpe/bridge" {
     readonly System: new () => System;
     /** 注册和界面包装构造器。 */
     readonly Registry: new () => Registry;
+    /** 当前模组界面包装构造器，与已创建的 ui 实例使用相同上下文。 */
     readonly Ui: new () => Ui;
     /** 当前模组的过程式存储 API。实例包装使用 storage，构造器使用 StorageClass。 */
     readonly Storage: StorageApi;
