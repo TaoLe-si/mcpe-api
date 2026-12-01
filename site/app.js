@@ -852,11 +852,11 @@ id: "mcpe.Entity.get",
     category: "oop",
     side: "server",
     signature: "entity.setLeashHolder(dimensionId: DimensionId, holderEntityId: EntityId | null, options?: RequestOptions & { dropItem?: boolean }): Promise<EntityLeashHolderMutationResult>",
-    description: "将可拴绳 Mob 交给同维度 Player 或 LeashKnot，null 解除。dropItem 默认 false，true 调用原生掉绳处理。门禁核对主体、旧 holder 和请求 holder 的实例代次及关系，已有非空 holder 时须先解除。",
+    description: "将可拴绳 Mob 交给同维度 Player 或 LeashKnot，null 解除并支持悬空旧 holder 清理。门禁复核双向拴绳和骑乘完整图、全部原可写区块及拴绳变更代数，其他成员变化或关系改后还原会拒绝，同区块内移动允许继续。dropItem 默认 false 保留 knot，true 沿原生掉绳和最后成员清理 knot 流程结算，已有非空 holder 时须先解除。",
     returns: "Promise<EntityLeashHolderMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。已有拴绳返回 ENTITY_ALREADY_LEASHED，目标不支持或不可用按 HOLDER_* 返回。实例或关系变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
+    errors: "需要 world.write。已有拴绳返回 ENTITY_ALREADY_LEASHED，目标不支持或不可用按 HOLDER_* 返回。原区块失效返回 CHUNK_NOT_LOADED，实例或关系变化返回 ENTITY_STATE_CHANGED，非法悬空/骑乘图按关系错误拒绝。before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await world.queryEntities({ type: \"minecraft:wolf\", limit: 1 });\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst holder = players.find(player => player.dimensionId === mob?.dimensionId);\nif (mob && holder && !mob.isLeashed) {\n  const result = await world.entity(mob.id).setLeashHolder(mob.dimensionId, holder.id);\n  console.log(result.current.leashHolderEntityId);\n}",
   },
   {
@@ -4942,12 +4942,12 @@ id: "mcpe.Entity.get",
     signature:
       "Game.entity.setLeashHolder(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, holderEntityId: EntityId | null, options?: RequestOptions & { dropItem?: boolean }): Promise<EntityLeashHolderMutationResult>",
     description:
-      "设置或清除可拴绳 Mob 的 holder。holder 仅允许同维度且可用的 Player 或 LeashKnot。传 null 解除拴绳，默认不掉 lead；options.dropItem=true 调用原生掉绳处理。Mob 已被其他 holder 拴住时返回 ENTITY_ALREADY_LEASHED，须先解除。Gate 会复核主体、旧 holder 和请求 holder 的原生身份、实例代次、类型、维度及拴绳状态。相同 ID 和地址被新实例复用时拒绝提交。",
+      "设置或清除可拴绳 Mob 的 holder，目标仅允许同维度可用 Player 或 LeashKnot。null 清除保留原生悬空旧 holder 清理能力。before 后复核双向拴绳及骑乘完整图、全部原可写区块和拴绳变更代数，其他成员变化、关系改后还原或原实例/区块替换会拒绝，同区块自然移动允许继续。dropItem 默认 false 保留 knot，true 沿原生 dropLeash 结算，最后一只解除会清理 knot，多只共用时保留其他关系。已有 leash 时须先解除再绑定非空 holder。",
     returns: "Promise<EntityLeashHolderMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_NOT_LEASHABLE 或 ENTITY_NOT_AVAILABLE。holder 错误返回 HOLDER_NOT_FOUND、HOLDER_NOT_SUPPORTED、HOLDER_DIMENSION_MISMATCH 或 HOLDER_NOT_AVAILABLE。已被其他 holder 拴住返回 ENTITY_ALREADY_LEASHED，gate 期间状态变化返回 ENTITY_STATE_CHANGED；取消、超时和代数失效返回 EVENT_GATE_*。",
+      "需要 world.write。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_NOT_LEASHABLE 或 ENTITY_NOT_AVAILABLE。holder 错误返回 HOLDER_NOT_FOUND、HOLDER_NOT_SUPPORTED、HOLDER_DIMENSION_MISMATCH 或 HOLDER_NOT_AVAILABLE。已有拴绳返回 ENTITY_ALREADY_LEASHED，原区块失效返回 CHUNK_NOT_LOADED，相关图或实例变化返回 ENTITY_STATE_CHANGED，非法悬空/骑乘图按关系错误拒绝。取消、超时和代数失效返回 EVENT_GATE_*。",
     example:
       "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await Game.entity.query(connection.worldId, { type: \"minecraft:wolf\", limit: 1 });\nconst world = await Game.world.snapshot(connection.worldId);\nconst playerId = world.playerIds[0];\nconst player = playerId ? await Game.player.get(connection.worldId, playerId) : null;\nif (mob && player) {\n  const result = await Game.entity.setLeashHolder(connection.worldId, mob.id, mob.dimensionId, player.id);\n  console.log(result.current.isLeashed, result.current.leashHolderEntityId);\n  await mcpe.world(connection.worldId).entity(mob.id).setLeashHolder(mob.dimensionId, null);\n}",
   },

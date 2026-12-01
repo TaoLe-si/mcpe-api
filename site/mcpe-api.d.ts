@@ -7283,14 +7283,14 @@ declare module "@mcpe/bridge" {
     /** @param options 普通 signal/timeoutMs 不取消已入队操作。 */
     setPersistenceRequired(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, persistent: boolean, options?: RequestOptions): Promise<EntityPersistenceRequiredMutationResult>;
     /** 设置或清除可拴绳 Mob 的 holder。目标只允许同维度 Player 或 LeashKnot。 */
-    /** @side server。需要 world.write；entity.leashHolder.set.before/after gate 会复核主体、原 holder、请求 holder 的身份、类型和维度。 */
+    /** @side server。需要 world.write；entity.leashHolder.set.before/after gate 复核主体/请求 holder 的双向拴绳及骑乘完整图、全部原可写区块和拴绳变更代数。其他成员或关系改后还原会拒绝，同区块内自然移动允许继续。null 保留原生悬空旧 holder 清理。 */
     /** @param worldId 已连接世界标识。 */
     /** @param entityId 可拴绳 Mob 的十进制 EntityUniqueID。 */
     /** @param dimensionId Mob 当前维度。 */
     /** @param holderEntityId 同维度 Player 或 LeashKnot 的十进制 ID，传 null 解除。 */
     /** @param options 可选解除行为和兼容调用选项，signal 与 timeoutMs 不取消已排队动作。 */
     /** @param options.dropItem 解除时是否掉落拴绳物品，默认 false。 */
-    /** @throws ENTITY_NOT_LEASHABLE、ENTITY_NOT_AVAILABLE、ENTITY_ALREADY_LEASHED、HOLDER_NOT_FOUND、HOLDER_NOT_SUPPORTED、HOLDER_DIMENSION_MISMATCH、HOLDER_NOT_AVAILABLE 及通用实体/gate 错误。 */
+    /** @throws ENTITY_NOT_LEASHABLE、ENTITY_NOT_AVAILABLE、ENTITY_ALREADY_LEASHED、HOLDER_NOT_FOUND、HOLDER_NOT_SUPPORTED、HOLDER_DIMENSION_MISMATCH、HOLDER_NOT_AVAILABLE、CHUNK_NOT_LOADED、ENTITY_STATE_CHANGED、ENTITY_TRANSFER_LEASH_INVALID 及关系图/实体/gate 错误。 */
     setLeashHolder(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, holderEntityId: EntityId | null, options?: RequestOptions & { readonly dropItem?: boolean }): Promise<EntityLeashHolderMutationResult>;
     /** 将可拴绳非玩家Mob绑定到围栏，创建或复用原生knot，允许从已有Player/knot holder迁移。 */
     /** @side server。需要world.write，经过entity.leash.fence.bind.before/after。使用世界写入权限创建关系。 */
@@ -11239,7 +11239,7 @@ declare module "@mcpe/bridge" {
     /** @param options 普通 signal/timeoutMs 不取消已入队操作。 */
     setPersistenceRequired(dimensionId: DimensionId, persistent: boolean, options?: RequestOptions): Promise<EntityPersistenceRequiredMutationResult>;
     /** 设置或清除可拴绳 Mob 的 holder；只允许同维度 Player 或 LeashKnot。 */
-    /** @side server。需要 world.write；解除时 dropItem 默认 false，true 时沿用原生掉 lead 语义。 */
+    /** @side server。需要 world.write；复核双向拴绳/骑乘完整图、全部原可写区块和拴绳变更代数，同区块自然移动允许继续。dropItem 默认 false 保留 knot，true 沿原生掉绳与最后成员清理 knot 语义；null 可清理悬空旧 holder。 */
     /** @param dimensionId Mob 当前维度。 */
     /** @param holderEntityId holder 的十进制 EntityUniqueID，或 null 解除拴绳。 */
     /** @param options 可选 dropItem 布尔值；普通 signal/timeoutMs 不会中断已入队请求。 */
