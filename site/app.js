@@ -752,11 +752,11 @@ const apiEntries = [
       'const { mcpe, Runtime } = require("@mcpe/api");\nconst connection = await Runtime.connection();\nconst world = await mcpe.runtime.currentWorld();\nconst local = await mcpe.runtime.currentPlayer();\nif (connection.worldId && world && local) {\n  const seed = await world.seed();\n  const position = await local.position();\n  await local.sendMessage("hello");\n  const experience = await local.addExperience(10);\n  await local.setVitals({ hunger: 20, saturation: 5, exhaustion: 0 });\n  await world.setTime(6000);\n  const weather = await world.setWeather({ rain: { level: 1 }, lightning: { level: 0.4 } });\n  if (await Runtime.isServer()) {\n    await world.setDayCycleActive(false);\n    await world.setSpawnEntities(false);\n    await world.setNaturalMobSpawning(true);\n    await world.setDifficulty("hard");\n    await world.setSpawnPosition({ x: 0, y: 64, z: 0 });\n  }\n  const nearby = await world.queryEntities({ within: { center: position, radius: 32 }, limit: 32 });\n  const doubled = await mcpe.compute.multiply(2, 2);\n  await mcpe.system.sleep(25);\n  console.log(seed, weather.current.rainLevel, experience.playerId, nearby.length, doubled);\n}',
   },
   {
-    id: "mcpe.Entity.get",
+id: "mcpe.Entity.get",
     category: "oop",
     side: "both",
     signature: "entity.get(options?: RequestOptions): Promise<EntitySnapshot | null>",
-    description: "读取值句柄指向的实体快照。游戏线程复制位置、生命、状态、原生类型、资源 ID、关系和实例等可公开字段，结果经 JSON 传回当前模组。实体已消失时返回 null。",
+    description: "读取值句柄指向的实体快照。游戏线程复制位置、生命、状态、原生类型、资源 ID、关系和实例等可公开字段，结果经 JSON 传回当前模组。实体已消失时返回 null。 EnderMan 提供 carryingBlockAvailable，false 表示原始 carried/carriedData 尚未解析，携带方块不激活且拾取/放置 AI 暂停。HumanoidMonster 的 carriedItemAvailable 和 Mob 的 armorAvailable 分别表示独立手持与护甲资料是否已完整解析。 Villager 的 offersAvailable=false 表示原始 Offers 已保留，当前原生交易解码仍待接入；true 表示没有待解析交易资料。",
     returns: "Promise<EntitySnapshot | null>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · side both",
@@ -772,8 +772,8 @@ const apiEntries = [
     returns: "Promise<EntityEquipmentSnapshot>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.read。玩家目标返回 PLAYER_ENTITY_NOT_SUPPORTED，非 Mob、目标不可用、维度不符或装备快照失效按对应 ENTITY_* 错误拒绝。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
-    example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject && subject.armorAvailable !== false) {\n  const entity = world.entity(subject.id);\n  const state = await entity.getEquipment(subject.dimensionId);\n  console.log(state.equipment.slots, state.equipment.slotIndices);\n}",
+    errors: "需要 world.read。玩家目标返回 PLAYER_ENTITY_NOT_SUPPORTED，非 Mob、目标不可用、维度不符或装备快照失效按对应 ENTITY_* 错误拒绝。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。 手持 ItemInHand 尚未完整解析时返回 CARRIED_ITEM_DATA_UNRESOLVED；Entity.get 的 carriedItemAvailable=false 可发现该状态，原始 NBT 继续保存。",
+    example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject && subject.armorAvailable !== false && subject.carriedItemAvailable !== false) {\n  const entity = world.entity(subject.id);\n  const state = await entity.getEquipment(subject.dimensionId);\n  console.log(state.equipment.slots, state.equipment.slotIndices);\n}",
   },
   {
     id: "mcpe.Entity.setEquipmentSlot",
@@ -784,19 +784,19 @@ const apiEntries = [
     returns: "Promise<EntityEquipmentMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。非 HumanoidMonster 返回 ENTITY_EQUIPMENT_UNSUPPORTED，槽位或物品不匹配返回对应装备错误，等待期间状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
-    example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject && subject.armorAvailable !== false) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setEquipmentSlot(subject.dimensionId, \"helmet\", {\n    id: \"minecraft:iron_helmet\", count: 1\n  });\n  console.log(result.current.equipment.armor.helmet?.id);\n}",
+    errors: "需要 world.write。非 HumanoidMonster 返回 ENTITY_EQUIPMENT_UNSUPPORTED，槽位或物品不匹配返回对应装备错误，等待期间状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。 手持 ItemInHand 尚未完整解析时 hand 写入返回 CARRIED_ITEM_DATA_UNRESOLVED，独立护甲槽仍可写，回执 carriedItemAvailable=false 表示手持未激活。正常保存保留显式空手，骷髅参数刷新不会覆盖脚本手持。",
+    example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject && subject.armorAvailable !== false && subject.carriedItemAvailable !== false) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setEquipmentSlot(subject.dimensionId, \"helmet\", {\n    id: \"minecraft:iron_helmet\", count: 1\n  });\n  console.log(result.current.equipment.armor.helmet?.id);\n}",
   },
   {
     id: "mcpe.Entity.setAirSupply",
     category: "oop",
     side: "server",
     signature: "entity.setAirSupply(dimensionId: DimensionId, airSupply: number, options?: RequestOptions): Promise<EntityAirSupplyMutationResult>",
-    description: "写入实体原生呼吸计数，允许 -32768..32767 的有符号整数。entity.airSupply.set.before/after 在游戏线程提交前核对实例、维度及旧值，自然呼吸已改变计数时也会拒绝旧请求。",
+    description: "写入非玩家 Entity 的原生有符号 short 空气计数，支持掉落物和 Mob，范围 -32768..32767，负值原样保留。before 后复核原实例、可写区块、旧空气值和 short metadata，自然呼吸改变旧值会拒绝，同区块内移动允许继续。current.airSupply 返回服务端实际写入值。",
     returns: "Promise<EntityAirSupplyMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。非法整数、目标缺失、类型或维度不符按对应参数或 ENTITY_* 错误拒绝。状态变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
+    errors: "需要 world.write。非法整数、目标缺失或维度不符按对应参数或 ENTITY_* 错误拒绝。玩家返回 PLAYER_ENTITY_NOT_SUPPORTED，原区块失效返回 CHUNK_NOT_LOADED，metadata 类型无效返回 ENTITY_AIR_SUPPLY_STATE_INVALID，相关旧态变化返回 ENTITY_STATE_CHANGED。before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setAirSupply(subject.dimensionId, 300);\n  console.log(result.current.airSupply);\n}",
   },
   {
@@ -828,11 +828,11 @@ const apiEntries = [
     category: "oop",
     side: "server",
     signature: "entity.setTarget(dimensionId: DimensionId, targetEntityId: EntityId | null, options?: RequestOptions): Promise<EntityTargetMutationResult>",
-    description: "设置同维度 Mob 的 AI 目标，null 清除。entity.target.set.before/after 提交前核对主体、旧目标和请求目标的原生实例、类型及维度，同 ID 和地址被新实例复用时拒绝。",
+    description: "设置同维度 Mob 的 AI 目标，null 清除。提交前核对主体、旧目标和请求目标的原实例、可写区块及目标写入代数，Wolf 另核对主人代数、驯服和愤怒状态。PigZombie 与凋灵骷髅核对完整速度属性并预检原生 modifier 移除与新增的有限计算，Skeleton 同时核对亚型。成功继续原生虚方法，同一区块内正常移动允许继续。",
     returns: "Promise<EntityTargetMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。主体和非空目标必须是可用 Mob。目标类型、维度错误按 TARGET_* 返回，等待期间身份或旧关系变化返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
+    errors: "需要 world.write。主体和非空目标必须是可用 Mob。目标类型、维度错误按 TARGET_* 返回，原区块失效返回 CHUNK_NOT_LOADED。相关速度属性无效返回 ENTITY_TARGET_STATE_INVALID，原生 modifier 计算溢出返回 ATTRIBUTE_MODIFIER_CALCULATION_OVERFLOW。旧态、目标写入代数或原实例/区块变化返回 ENTITY_STATE_CHANGED。before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst mobs = await world.queryEntities({ type: \"minecraft:zombie\", limit: 2 });\nif (mobs.length === 2 && mobs[0].dimensionId === mobs[1].dimensionId) {\n  const result = await world.entity(mobs[0].id).setTarget(mobs[0].dimensionId, mobs[1].id);\n  console.log(result.current.targetEntityId);\n}",
   },
   {
@@ -840,11 +840,11 @@ const apiEntries = [
     category: "oop",
     side: "server",
     signature: "entity.setPersistenceRequired(dimensionId: DimensionId, persistent: boolean, options?: RequestOptions): Promise<EntityPersistenceRequiredMutationResult>",
-    description: "设置或清除 Mob 的原生 persistenceRequired，影响后续 despawn 和正常 Persistent NBT 保存。entity.persistent.set.before/after 复核主体实例、维度及原标志。",
+    description: "设置或清除 Mob 的原生 persistenceRequired，影响后续 despawn 和正常 Persistent NBT 保存。before 后复核原实体、维度、可写区块与旧标志，允许同区块内正常移动。true/false 两种写入共用 markPersistent 的原生状态守卫。",
     returns: "Promise<EntityPersistenceRequiredMutationResult>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。非 Mob 或维度不符按对应 ENTITY_* 错误拒绝，等待期间旧标志改变返回 ENTITY_STATE_CHANGED。 before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
+    errors: "需要 world.write。非 Mob 或维度不符按对应 ENTITY_* 错误拒绝，原区块不可写或未处理返回 CHUNK_NOT_LOADED，原实例/区块或旧标志变化返回 ENTITY_STATE_CHANGED。before 取消、20 游戏 tick 超时和生命周期失效沿对应门禁错误返回。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [subject] = await world.queryEntities({ type: \"minecraft:zombie\", limit: 1 });\nif (subject) {\n  const entity = world.entity(subject.id);\n  const result = await entity.setPersistenceRequired(subject.dimensionId, true);\n  console.log(result.current.persistent);\n}",
   },
   {
@@ -4910,12 +4910,12 @@ const apiEntries = [
     signature:
       "Game.entity.setTarget(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, targetEntityId: EntityId | null, options?: RequestOptions): Promise<EntityTargetMutationResult>",
     description:
-      "设置或清除 Mob 的 AI 目标。主体和非空目标都必须是同维度、在世界中且未移除的 Mob，targetEntityId 传 null 时清除目标。所有已加载模组通过 entity.target.set.before/after 参与可取消 gate，恢复执行时复核主体、上一目标和请求目标的指针、实例代次、类型与维度。相同 ID 和地址被新实例复用时拒绝提交。",
+      "设置或清除 Mob 的 AI 目标，targetEntityId 传 null 时清除，主体和非空目标须是同维度可用 Mob。entity.target.set.before/after 提交前复核三者原实例/可写区块、目标写入代数，Wolf 的主人代数/驯服/愤怒状态，以及 PigZombie/凋灵骷髅完整速度属性和 Skeleton 亚型。速度 modifier 按各原生 UUID 预检移除后中间值与新增后最终值，成功继续原生虚方法。目标改后还原、同值 setter 或 NBT 重载使旧请求失效，同一区块内正常移动允许继续。",
     returns: "Promise<EntityTargetMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。客户端调用返回 SERVER_ONLY_API。主体或目标 ID/维度/类型/可用性不符分别返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、TARGET_NOT_FOUND、TARGET_NOT_MOB、TARGET_DIMENSION_MISMATCH、TARGET_NOT_AVAILABLE。主体或目标在 gate 期间变化返回 ENTITY_STATE_CHANGED；before 取消、超时或代数失效返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT 或 EVENT_GATE_STALE。",
+      "需要 world.write。客户端调用返回 SERVER_ONLY_API。主体或目标 ID/维度/类型/可用性不符分别返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、TARGET_NOT_FOUND、TARGET_NOT_MOB、TARGET_DIMENSION_MISMATCH、TARGET_NOT_AVAILABLE。原区块失效返回 CHUNK_NOT_LOADED，相关速度属性无效返回 ENTITY_TARGET_STATE_INVALID，原生 modifier 计算溢出返回 ATTRIBUTE_MODIFIER_CALCULATION_OVERFLOW。相关旧态、写入代数或实例/区块变化返回 ENTITY_STATE_CHANGED，before 取消、超时或代数失效返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT 或 EVENT_GATE_STALE。",
     example:
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst mobs = await Game.entity.query(connection.worldId, { type: "minecraft:zombie", limit: 2 });\nif (mobs.length === 2) {\n  const result = await Game.entity.setTarget(connection.worldId, mobs[0].id, mobs[0].dimensionId, mobs[1].id);\n  console.log(result.current.targetEntityId);\n  await mcpe.world(connection.worldId).entity(mobs[0].id).setTarget(mobs[0].dimensionId, null);\n}',
   },
@@ -4926,12 +4926,12 @@ const apiEntries = [
     signature:
       "Game.entity.setPersistenceRequired(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, persistent: boolean, options?: RequestOptions): Promise<EntityPersistenceRequiredMutationResult>",
     description:
-      "设置或清除 Mob 的 persistenceRequired 标志。该标志会参与后续 despawn 判断和正常 NBT 存档，不代表立即写盘。所有已加载模组可通过 entity.persistent.set.before/after 观察或取消。Gate 恢复前复核实体 ID、类型、维度、原生对象身份和旧标志。",
+      "设置或清除 Mob 的 persistenceRequired 标志，参与后续 despawn 判断和正常 Persistent NBT 保存。所有已加载模组可通过 entity.persistent.set.before/after 观察或取消。提交前复核原实体、维度、可写区块和旧标志，复用 markPersistent 的状态守卫，true/false 均可写，同区块内正常移动允许继续。",
     returns: "Promise<EntityPersistenceRequiredMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。客户端调用返回 SERVER_ONLY_API。参数结构错误返回 INVALID_OPERATION_ARGUMENTS，目标错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB 或 ENTITY_DIMENSION_MISMATCH。旧状态改变返回 ENTITY_STATE_CHANGED，before 取消、20 tick 超时、代数失效和队列拒绝分别返回 EVENT_GATE_* 或 GAME_COMMAND_REJECTED。",
+      "需要 world.write。客户端在 before 前返回 SERVER_ONLY_API。参数结构错误返回 INVALID_OPERATION_ARGUMENTS，目标错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB 或 ENTITY_DIMENSION_MISMATCH。原区块不可写或未处理返回 CHUNK_NOT_LOADED，原实例/区块或旧标志变化返回 ENTITY_STATE_CHANGED。before 取消、20 tick 超时、代数失效和队列拒绝返回 EVENT_GATE_* 或 GAME_COMMAND_REJECTED。",
     example:
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [mob] = await Game.entity.query(connection.worldId, { type: "minecraft:zombie", limit: 1 });\nif (mob) {\n  const result = await Game.entity.setPersistenceRequired(connection.worldId, mob.id, mob.dimensionId, true);\n  console.log(result.current.persistent);\n  await mcpe.world(connection.worldId).entity(mob.id).setPersistenceRequired(mob.dimensionId, false);\n}',
   },
@@ -4958,12 +4958,12 @@ const apiEntries = [
     signature:
       "Game.entity.setAirSupply(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, airSupply: number, options?: RequestOptions): Promise<EntityAirSupplyMutationResult>",
     description:
-      "写入非玩家实体的 Entity::airSupply 与同步数据 index 1/NBT Air short。airSupply 为 -32768..32767 有符号整数，负值允许。Mob 通过原生脏实体数据路径同步。before/after gate 恢复时复核实体指针、类型、维度和旧值，等待期间自然呼吸变化会返回 ENTITY_STATE_CHANGED。",
+      "写入非玩家 Entity 的原生 airSupply 与 index 1 short metadata，支持掉落物和 Mob。参数是 -32768..32767 有符号 short 计数，负值原样保留，NBT Air 按原生 short 保存。before 后复核原实例、维度、可写区块、旧空气值和 metadata，实际呼吸改变旧值会拒绝，同区块内移动允许继续。Mob 通过原生脏数据路径同步，current.airSupply 报告服务端实际值。",
     returns: "Promise<EntityAirSupplyMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。参数错误返回 INVALID_OPERATION_ARGUMENTS，目标错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_NOT_MOB 或 ENTITY_NOT_AVAILABLE。gate 期间 airSupply/实体身份变化返回 ENTITY_STATE_CHANGED；取消、超时、代数失效和队列拒绝返回 EVENT_GATE_* 或 GAME_COMMAND_REJECTED。",
+      "需要 world.write。参数错误返回 INVALID_OPERATION_ARGUMENTS，目标错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE。玩家返回 PLAYER_ENTITY_NOT_SUPPORTED，原区块失效返回 CHUNK_NOT_LOADED，metadata 类型无效返回 ENTITY_AIR_SUPPLY_STATE_INVALID。相关旧态或实例变化返回 ENTITY_STATE_CHANGED，取消、超时、代数失效和队列拒绝返回 EVENT_GATE_* 或 GAME_COMMAND_REJECTED。",
     example:
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst [mob] = await Game.entity.query(connection.worldId, { type: "minecraft:zombie", limit: 1 });\nif (mob) {\n  const result = await Game.entity.setAirSupply(connection.worldId, mob.id, mob.dimensionId, -20);\n  console.log(result.current.airSupply);\n  await mcpe.world(connection.worldId).entity(mob.id).setAirSupply(mob.dimensionId, 300);\n}',
   },
@@ -5011,9 +5011,9 @@ const apiEntries = [
     thread: "Node -> 服务端游戏线程 -> Node",
     async: "异步 · server only · world.read",
     errors:
-      "需要 world.read。客户端调用返回 SERVER_ONLY_API。目标无效返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE 或 ENTITY_EQUIPMENT_STATE_INVALID。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
+      "需要 world.read。客户端调用返回 SERVER_ONLY_API。目标无效返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE 或 ENTITY_EQUIPMENT_STATE_INVALID。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。 手持 ItemInHand 尚未完整解析时返回 CARRIED_ITEM_DATA_UNRESOLVED；Entity.get 的 carriedItemAvailable=false 可发现该状态，原始 NBT 继续保存。",
     example:
-      "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (mob && mob.armorAvailable !== false) {\n  const equipment = await Game.entity.getEquipment(connection.worldId, mob.id, mob.dimensionId);\n  console.log(equipment.equipment.slots, equipment.equipment.slotIndices);\n}",
+      "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (mob && mob.armorAvailable !== false && mob.carriedItemAvailable !== false) {\n  const equipment = await Game.entity.getEquipment(connection.worldId, mob.id, mob.dimensionId);\n  console.log(equipment.equipment.slots, equipment.equipment.slotIndices);\n}",
   },
   {
     id: "Game.entity.setEquipmentSlot",
@@ -5027,9 +5027,9 @@ const apiEntries = [
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。slot 只允许 hand、helmet、chestplate、leggings、boots。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE；非 HumanoidMonster 返回 ENTITY_EQUIPMENT_UNSUPPORTED。物品描述、护甲槽或数量错误返回 INVALID_ITEM_DESCRIPTOR、ITEM_NOT_FOUND、ITEM_NOT_VALID_FOR_ARMOR_SLOT 或 ITEM_COUNT_OUT_OF_RANGE。装备快照错误/等待期变化返回 ENTITY_EQUIPMENT_STATE_INVALID/ENTITY_STATE_CHANGED；before 取消、20 tick 超时或队列拒绝返回 EVENT_GATE_* 或 GAME_COMMAND_REJECTED。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。",
+      "需要 world.write。slot 只允许 hand、helmet、chestplate、leggings、boots。主体错误返回 INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH 或 ENTITY_NOT_AVAILABLE；非 HumanoidMonster 返回 ENTITY_EQUIPMENT_UNSUPPORTED。物品描述、护甲槽或数量错误返回 INVALID_ITEM_DESCRIPTOR、ITEM_NOT_FOUND、ITEM_NOT_VALID_FOR_ARMOR_SLOT 或 ITEM_COUNT_OUT_OF_RANGE。装备快照错误/等待期变化返回 ENTITY_EQUIPMENT_STATE_INVALID/ENTITY_STATE_CHANGED；before 取消、20 tick 超时或队列拒绝返回 EVENT_GATE_* 或 GAME_COMMAND_REJECTED。 独立 Armor 存档尚未完整解析时返回 ARMOR_DATA_UNRESOLVED，原始 Tag 继续保存。一般实体或玩家快照的 armorAvailable=false 可发现该状态，恢复兼容定义后重新载入可恢复。 手持 ItemInHand 尚未完整解析时 hand 写入返回 CARRIED_ITEM_DATA_UNRESOLVED，独立护甲槽仍可写，回执 carriedItemAvailable=false 表示手持未激活。正常保存保留显式空手，骷髅参数刷新不会覆盖脚本手持。",
     example:
-      "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (mob && mob.armorAvailable !== false) {\n  const result = await Game.entity.setEquipmentSlot(connection.worldId, mob.id, mob.dimensionId, \"helmet\", { id: \"minecraft:iron_helmet\", count: 1 });\n  console.log(result.current.equipment.armor.helmet?.id);\n  await mcpe.world(connection.worldId).entity(mob.id).setEquipmentSlot(mob.dimensionId, \"hand\", null);\n}",
+      "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst [mob] = await Game.entity.query(connection.worldId, { type: \"minecraft:zombie\", limit: 1 });\nif (mob && mob.armorAvailable !== false && mob.carriedItemAvailable !== false) {\n  const result = await Game.entity.setEquipmentSlot(connection.worldId, mob.id, mob.dimensionId, \"helmet\", { id: \"minecraft:iron_helmet\", count: 1 });\n  console.log(result.current.equipment.armor.helmet?.id);\n  await mcpe.world(connection.worldId).entity(mob.id).setEquipmentSlot(mob.dimensionId, \"hand\", null);\n}",
   },
   {
     id: "Game.entity.query",
@@ -6521,17 +6521,49 @@ const apiEntries = [
       'const BuildVersion = await Java.type("android.os.Build$VERSION");\nconst sdk = await Java.getStatic(BuildVersion, "SDK_INT");',
   },
   {
+    id: "Java.set",
+    category: "java",
+    side: "both",
+    signature:
+      "Java.set(target: JavaObject, memberName: string, value: JavaValue, options?: JavaCallOptions): Promise<void>",
+    description:
+      "需要 java.call。写入当前模组 Java 对象的公开可变字段。业务值在提交时复制，复用 JavaClass、递归数组、Uint8Array 和对象/回调句柄的完整转换。全部值转换成功后执行一次 Field.set，原生字段类型与所有权继续生效，资源对象沿既有来源能力检查。成功返回 undefined，字段写入在 Java executor 执行。",
+    returns: "Promise<void>",
+    thread: "Node -> Java executor -> Node",
+    async: "异步",
+    errors:
+      "需要 java.call。参数或字段名称无效返回 INVALID_JAVA_FIELD_WRITE_REQUEST。final 字段返回 JAVA_FIELD_FINAL，值不匹配返回 JAVA_FIELD_TYPE_MISMATCH，缺失或不可访问字段携带 Java 异常文本。失效/其他模组句柄分别返回 JAVA_HANDLE_INVALID/JAVA_HANDLE_NOT_OWNED。非法数组在写入前拒绝。JavaCallOptions 的 thread、signal 与 timeoutMs 当前为保留字段。",
+    example:
+      '// mod.json permissions 声明 java.call。\nconst Point = await Java.type("android.graphics.Point");\nconst point = await Java.construct(Point);\ntry {\n  await Java.set(point, "x", 24);\n  await Java.set(point, "y", 48);\n  console.log(await Java.get<number>(point, "x"), await Java.get<number>(point, "y"));\n} finally {\n  await Java.release(point);\n}',
+  },
+  {
+    id: "Java.setStatic",
+    category: "java",
+    side: "both",
+    signature:
+      "Java.setStatic(target: JavaClass, memberName: string, value: JavaValue, options?: JavaCallOptions): Promise<void>",
+    description:
+      "需要 java.call。写入原 loader 解析的公开可变静态字段，final 字段明确拒绝。值复制、完整类型转换和嵌套 Dex 类授权沿用 Java.set。成功返回 undefined。此方法适合已加载可信 Dex 中提供的公开配置字段。",
+    returns: "Promise<void>",
+    thread: "Node -> Java executor -> Node",
+    async: "异步",
+    errors:
+      "参数无效返回 INVALID_JAVA_FIELD_WRITE_REQUEST，非 static 字段返回 JAVA_FIELD_NOT_STATIC，final 字段返回 JAVA_FIELD_FINAL，值不匹配返回 JAVA_FIELD_TYPE_MISMATCH。所选 Dex 库缺失、未加载或提供者不匹配沿原 JAVA/LIBRARY 错误拒绝。字段缺失或不可访问携带 Java 异常文本。兼容调用选项沿 Java.set。",
+    example:
+      '// mod.json permissions 声明 java.call。\n// 当前模组已加载的 Dex 包含以下 Java 类。\n// package demo;\n// public final class ModSettings { public static int particleBudget = 64; }\nconst Settings = await Java.type("demo.ModSettings");\nconst previous = await Java.getStatic<number>(Settings, "particleBudget");\ntry {\n  await Java.setStatic(Settings, "particleBudget", 128);\n  console.log(await Java.getStatic<number>(Settings, "particleBudget"));\n} finally {\n  await Java.setStatic(Settings, "particleBudget", previous);\n}',
+  },
+  {
     id: "Java.call",
     category: "java",
     signature:
       "Java.call<T>(target: JavaObject | JavaClass, method: string, args?: readonly JavaValue[], options?: JavaCallOptions): Promise<T>",
     description:
-      "需要 java.call。调用首个参数匹配的公开方法。非公开实现类的实例方法沿同签名公开基类或接口调用，保留实际覆盖实现。JavaClass 转成实际 Class，JS 数组按目标元素类型递归转换，Object 中的数组为 Object[]，显式 JSONArray 参数保持 JSON 形状。Uint8Array 按视图范围复制成 byte[]，保留字节位模式。整数目标要求有限整数且在目标范围内。文件、网络、进程、反射和 Native 加载继续检查对应能力，反射转发复核实际目标。JavaCallOptions.thread 当前被忽略，需要主线程时使用 Android.ui.call。返回数组仍是 JavaObject 句柄。",
+      "需要 java.call。调用首个参数匹配的公开方法。非公开实现类的实例方法沿同签名公开基类或接口调用，保留实际覆盖实现。业务字符串保留中文、emoji 和 NUL。JavaClass 转成实际 Class，JS 数组按目标元素类型递归转换，Object 中的数组为 Object[]，显式 JSONArray 参数保持 JSON 形状。Uint8Array 按视图范围复制成 byte[]，保留字节位模式。整数目标要求有限整数且在目标范围内。文件、网络、进程、反射和 Native 加载继续检查对应能力，反射转发复核实际目标。JavaCallOptions.thread 当前被忽略，需要主线程时使用 Android.ui.call。返回数组仍是 JavaObject 句柄。",
     returns: "Promise<T>",
     thread: "Node -> Java executor -> Node",
     async: "异步",
     errors:
-      "缺少能力返回 PERMISSION_NOT_DECLARED: 能力名。非有限数、循环或不可序列化值在 Node 拒绝，错误为 JAVA_ARGUMENT_NONFINITE/JAVA_ARGUMENT_CYCLE/JAVA_ARGUMENT_NOT_SERIALIZABLE。非法字节或类参数返回 JAVA_BYTE_ARRAY_INVALID/JAVA_CLASS_ARGUMENT_INVALID，数组元素不匹配使方法不匹配。宿主管理成员、动态类定义和不可核验句柄按 JAVA_* 对应错误拒绝，跨模组对象返回 JAVA_HANDLE_NOT_OWNED。未匹配方法返回 JAVA_METHOD_NOT_FOUND，非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
+      "缺少能力返回 PERMISSION_NOT_DECLARED: 能力名。非有限数、循环或不可序列化值在 Node 拒绝，错误为 JAVA_ARGUMENT_NONFINITE/JAVA_ARGUMENT_CYCLE/JAVA_ARGUMENT_NOT_SERIALIZABLE。含 NUL 的记录键返回 JAVA_ARGUMENT_INVALID_KEY。非法字节、类或内部字符串编码参数返回 JAVA_BYTE_ARRAY_INVALID/JAVA_CLASS_ARGUMENT_INVALID/JAVA_STRING_ARGUMENT_INVALID，数组元素不匹配使方法不匹配。宿主管理成员、动态类定义和不可核验句柄按 JAVA_* 对应错误拒绝，跨模组对象返回 JAVA_HANDLE_NOT_OWNED。未匹配方法返回 JAVA_METHOD_NOT_FOUND，非 Android 构建返回 JAVA_MODULE_ANDROID_ONLY。",
     example:
       'type JavaObject = import("@mcpe/api").JavaObject;\n// mod.json permissions 声明 java.call 和 java.reflection。\nconst ReflectArray = await Java.type("java.lang.reflect.Array");\nconst StringType = await Java.type("java.lang.String");\nconst values = await Java.call<JavaObject>(ReflectArray, "newInstance", [StringType, 3]);\ntry {\n  await Java.call(ReflectArray, "set", [values, 0, "中文🙂"]);\n  console.log(await Java.call<string>(ReflectArray, "get", [values, 0]));\n} finally {\n  await Java.release(values);\n}',
   },

@@ -27,6 +27,15 @@ Player OOP 句柄由 `mcpe.runtime.currentPlayer()` 或 `mcpe.world(worldId).pla
 Mob/Player 的独立 `Armor` 加载先保留原始资料，再校验四槽列表、规范空项及每个完整物品值。缺定义、额外字段、错误类型、越界数量或加载异常均保留原始 Tag，恢复兼容定义后重新载入可恢复。`EntitySnapshot.armorAvailable=false` 表示护甲尚未解析，原生防御、附魔、渲染、耐久和护甲掉落暂停，独立手持物品沿其自身路径处理。`Game.player.getArmor/setArmorSlot`、`Game.entity.getEquipment/setEquipmentSlot` 及 OOP 在目标护甲不可用时明确拒绝。发射器和旧背包换甲界面在消耗来源前检查目标状态，原网络包只复制当前激活装备。Horse 的标准 Items 库存与独立 Armor 各自保留原值，后者未解析时马铠效果暂停。
 
 
+
+HumanoidMonster 的独立 `ItemInHand` 也保留完整原始 Tag。未知资源、字段、类型、数量或校验/安装异常令 `carriedItemAvailable=false`，暂停手持替换、附魔、使用和掉落，恢复兼容定义后重新载入可恢复。完整装备读取返回 `CARRIED_ITEM_DATA_UNRESOLVED`，装备写仅拒绝该状态下的 hand 槽，独立护甲写入仍可继续。显式空手保存为严格的空物品值，跨重载保持空手。骷髅只在明确切换类型时选择原生默认武器，载入的手持值随后恢复，日常客户端参数刷新保留脚本设置或清空的手持；旧存档缺手持字段时仍使用默认武器。未知手持的骷髅停止射击，女巫暂停物品倒计时与投掷，导航、普通 AI 和独立效果继续。客户端副本只反映当前激活装备，服务端快照用于发现存档未解析状态。
+
+EnderMan 的 `carried` 与 `carriedData` 在调用基类加载和修改同步元数据之前复制为原始 Tag。未知方块资源、错误 Tag 类型、aux 超出 0..255 或空方块带非零 aux 时保留原值，`EntitySnapshot.carryingBlockAvailable=false` 标记未激活。拾取/放置 AI 的开始与已排定 tick 都在世界副作用前检查可用性，未解析携带值不会被 AIR 替换、拾取新方块覆盖或生成假掉落。恢复兼容定义后重新载入可恢复命名空间方块及完整 aux，运行时槽位超过 255 也保持完整。
+
+Villager 的原始 `Offers` 在调用基类加载前完成值复制，任意 Tag 类型及所有嵌套交易物品/计数/未知元数据随正常实体存档原样保存。当前 MerchantRecipeList 的解码、匹配和网络适配仍待实现，存在 Offers 字段时保持 `offersAvailable=false`，getOffers 不暴露伪造的空交易列表，职业、个人 AI 和独立库存继续处理。一般实体快照可发现该状态，恢复模组定义本身不会使尚未实现的交易解码激活；缺少 Offers 的存档重载会清除旧待解析资料，`offersAvailable=true` 表示没有待解析交易资料。
+
+未解析记录仍归所属实体，实体自然死亡、被移除或世界删除时沿原生规则移除该存储，未知资料无法生成实际掉落。
+
 Horse 载入以通用 `Items` 为权威，旧 `ChestItems`、`SaddleItem`、`ArmorItem` 仅在缺少通用库存时整体转换，覆盖箱包首槽与原生四种马铠。无法解释的旧字段以完整原始 Tag 保存在独立 `HorseItemRecovery`。如果已有通用库存，旧资料保持非活动，之后恢复物品定义也不会将它重新写入当前库存。仅有旧格式且转换失败时整份库存标记 pending，暂停开箱、装备及箱包掉落、箱包安装和库存重建，`inventoryAvailable=false` 可发现该状态。兼容定义恢复后重新载入会完整重试，空 `Items` 占位不会将待恢复来源清空。安装中途异常、未知字段与恢复档格式均保留原值，恢复档额外元数据继续保存。
 
 ## 事件与异步安全

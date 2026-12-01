@@ -165,7 +165,7 @@ declare module "@mcpe/bridge" {
    * 默认资源限制为 JSON UTF-8 65536 字节、嵌套深度 16、节点数 4096、每个数组/list 元素数 4096、字符串或键名 32766 UTF-8 字节、编码后 NBT 32767 字节。
    */
 
-  /** Java 桥允许的输入值，提交时复制。JavaClass 转成对应 loader 的 Class；JS 数组按 Java 参数的数组元素类型递归转换，Object 参数中的数组为 Object[]，显式 JSONArray 参数保留 JSON 形状。Uint8Array 转 byte[] 并保留 0..255 位模式，普通 byte[] 数组使用 -128..127。整数参数要求有限整数且在目标范围内，char 接受一个 UTF-16 单元或 0..65535 整数。Java 返回数组仍以 JavaObject 句柄表示。 */
+  /** Java 桥允许的输入值，提交时复制。字符串保留中文、emoji 和 NUL，含 NUL 的记录键以 JAVA_ARGUMENT_INVALID_KEY 拒绝。JavaClass 转成对应 loader 的 Class；JS 数组按 Java 参数的数组元素类型递归转换，Object 参数中的数组为 Object[]，显式 JSONArray 参数保留 JSON 形状。Uint8Array 转 byte[] 并保留 0..255 位模式，普通 byte[] 数组使用 -128..127。整数参数要求有限整数且在目标范围内，char 接受一个 UTF-16 单元或 0..65535 整数。Java 返回数组仍以 JavaObject 句柄表示。 */
   export type JavaValue =
     | null
     | undefined
@@ -2692,6 +2692,8 @@ declare module "@mcpe/bridge" {
     readonly equipment: {
       /** 当前激活护甲是否来自已完整解析的独立 Armor 存档。完整装备读取在 false 时拒绝。 */
       readonly armorAvailable: boolean;
+      /** 当前激活手持是否已完整解析。手持历史值未解析时，完整装备读取拒绝，独立护甲写仍可返回此值 false。 */
+      readonly carriedItemAvailable: boolean;
       readonly slots: EntityEquipmentSlotsSnapshot;
       readonly slotIndices: {
         readonly hand: 0;
@@ -5921,6 +5923,12 @@ declare module "@mcpe/bridge" {
     readonly inventoryAvailable?: boolean;
     /** Mob/Player 提供。false 表示独立 Armor 原始资料尚未解析，护甲读写、耐久和掉落暂停。 */
     readonly armorAvailable?: boolean;
+    /** HumanoidMonster 提供。false 表示 ItemInHand 原始资料尚未解析，手持物品使用、替换和掉落暂停。 */
+    readonly carriedItemAvailable?: boolean;
+    /** EnderMan 提供。false 表示 carried/carriedData 原始资料尚未解析，携带方块不激活，拾取/放置 AI 暂停。 */
+    readonly carryingBlockAvailable?: boolean;
+    /** Villager 提供。false 表示原 Offers 已保留但当前原生交易解码尚未接入；true 表示没有待解析交易资料。 */
+    readonly offersAvailable?: boolean;
     /** ItemEntity 提供。false 表示历史独立 Item 尚未解析，详细状态可从 getItemState 读取。 */
     readonly itemAvailable?: boolean;
     /** 实体当前是否存活。 */
@@ -7206,7 +7214,7 @@ declare module "@mcpe/bridge" {
     /** @param worldId 目标世界标识。 */
     /** @param entityId Mob 的十进制 EntityUniqueID。 */
     /** @param dimensionId Mob 当前维度。 */
-    /** @throws INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、ARMOR_DATA_UNRESOLVED。 */
+    /** @throws INVALID_ENTITY_ID、DIMENSION_NOT_FOUND、ENTITY_NOT_FOUND、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、ENTITY_NOT_AVAILABLE、ARMOR_DATA_UNRESOLVED、CARRIED_ITEM_DATA_UNRESOLVED。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getEquipment(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEquipmentSnapshot>;
     /** 设置 HumanoidMonster 的手持或护甲槽；null 清空槽位。仅 HumanoidMonster 支持写入。 */
@@ -7216,16 +7224,17 @@ declare module "@mcpe/bridge" {
     /** @param dimensionId 实体当前维度。 */
     /** @param slot hand、helmet、chestplate、leggings 或 boots。 */
     /** @param item 命名空间物品描述或 null 清槽；护甲物品必须匹配装备槽且数量不超过原生最大堆叠数。 */
-    /** @throws ARMOR_DATA_UNRESOLVED、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_EQUIPMENT_UNSUPPORTED、ENTITY_EQUIPMENT_STATE_INVALID、ITEM_NOT_VALID_FOR_ARMOR_SLOT、ITEM_COUNT_OUT_OF_RANGE、ENTITY_STATE_CHANGED 及标准实体、物品、side/gate 错误。 */
+    /** @throws CARRIED_ITEM_DATA_UNRESOLVED 只拒绝未解析手持的 hand 写入，独立护甲槽仍可写。另有 ARMOR_DATA_UNRESOLVED、PLAYER_ENTITY_NOT_SUPPORTED、ENTITY_EQUIPMENT_UNSUPPORTED、ENTITY_EQUIPMENT_STATE_INVALID、ITEM_NOT_VALID_FOR_ARMOR_SLOT、ITEM_COUNT_OUT_OF_RANGE、ENTITY_STATE_CHANGED 及标准实体、物品、side/gate 错误。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     setEquipmentSlot(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, slot: EntityEquipmentSlot, item: ItemDescriptor | null, options?: RequestOptions): Promise<EntityEquipmentMutationResult>;
-    /** 设置非玩家实体的原生空气储量/Entity NBT Air short。允许负值。 */
-    /** @side server。需要 world.write；entity.airSupply.set.before/after gate 会核对原生实体身份、类型、维度及旧值。Mob 脏数据经原生 EntityData 同步路径广播。 */
+    /** 设置非玩家 Entity 的原生有符号 short 空气计数，包括掉落物与 Mob。负值原样保留，NBT Air 按原生 short 保存。 */
+    /** @side server。需要 world.write；entity.airSupply.set.before/after gate 复核原实例、维度、可写区块、旧空气值及 short metadata。原生呼吸改变旧值会拒绝，同区块内正常移动允许继续。Mob 沿原生 EntityData 脏数据路径同步，current 报告服务端实际值。 */
     /** @param worldId 已连接世界标识。 */
     /** @param entityId 非玩家 Entity 的十进制 EntityUniqueID。 */
     /** @param dimensionId 实体当前维度。 */
     /** @param airSupply 有符号整数，范围 -32768..32767。异步 gate 期间自然呼吸变化会导致 ENTITY_STATE_CHANGED。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
+    /** @throws PLAYER_ENTITY_NOT_SUPPORTED、CHUNK_NOT_LOADED、ENTITY_AIR_SUPPLY_STATE_INVALID、ENTITY_STATE_CHANGED 及标准参数/实体/side/gate/生命周期错误。 */
     setAirSupply(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, airSupply: number, options?: RequestOptions): Promise<EntityAirSupplyMutationResult>;
     /** 调用支持 SitGoal 的 TamableAnimal 原生坐姿 setter。 */
     /** @side server。需要 world.write，触发 entity.sitting.set.before/after，20 游戏 tick 超时拒绝。提交前复核原实体和可写区块、SitGoal 身份/所属动物、旧坐下标志和原生坐下意图，AI 意图变化使旧请求失效，同一区块内正常移动允许继续。 */
@@ -7257,16 +7266,16 @@ declare module "@mcpe/bridge" {
     hurt(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, amount: number,
       cause?: PlayerDamageCause, options?: EntityHurtOptions): Promise<EntityHurtResult>;
     /** 设置或清除 Mob 的 AI 目标。targetEntityId 为 null 时清除目标。 */
-    /** @side server。需要 world.write；entity.target.set.before/after gate 会复核主体与目标指针、类型、维度及上一目标。 */
+    /** @side server。需要 world.write；entity.target.set.before/after gate 复核主体/旧目标/请求目标的原实例和可写区块及目标写入代数。Wolf 核对主人代数/驯服/愤怒状态；PigZombie/凋灵骷髅核对完整移动速度属性和附加代数，Skeleton 核对亚型，并预检原生 modifier 中间及最终值有限。 */
     /** @param worldId 已连接世界标识。 */
     /** @param entityId 主体 Mob 的十进制 EntityUniqueID。 */
     /** @param dimensionId 主体当前维度，可使用已创建的自定义维度。 */
     /** @param targetEntityId 目标 Mob 的十进制 EntityUniqueID，或 null 清除目标。 */
     /** @param options 普通 signal/timeoutMs 不取消已入队操作。 */
-    /** @throws INVALID_ENTITY_ID、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、TARGET_NOT_FOUND、TARGET_NOT_MOB、TARGET_DIMENSION_MISMATCH、TARGET_NOT_AVAILABLE、ENTITY_STATE_CHANGED 及通用 gate/生命周期错误。 */
+    /** @throws INVALID_ENTITY_ID、ENTITY_NOT_FOUND、ENTITY_NOT_MOB、ENTITY_DIMENSION_MISMATCH、TARGET_NOT_FOUND、TARGET_NOT_MOB、TARGET_DIMENSION_MISMATCH、TARGET_NOT_AVAILABLE、CHUNK_NOT_LOADED、ENTITY_TARGET_STATE_INVALID、ATTRIBUTE_MODIFIER_CALCULATION_OVERFLOW、ENTITY_STATE_CHANGED 及通用 gate/生命周期错误。 */
     setTarget(worldId: WorldId, entityId: EntityId, dimensionId: DimensionId, targetEntityId: EntityId | null, options?: RequestOptions): Promise<EntityTargetMutationResult>;
     /** 设置 Mob 的 persistenceRequired 标志，true/false 均可；状态参与后续 despawn 判断和正常 NBT 存档。 */
-    /** @side server。需要 world.write；entity.persistent.set.before/after gate 会复核主体 ID、类型、维度、原生身份和当前值。 */
+    /** @side server。需要 world.write；entity.persistent.set.before/after gate 复核原实体/维度/可写区块和旧 persistent。同区块内移动允许继续，原区块或旧值变化会拒绝，true/false 均可写。 */
     /** @param worldId 已连接世界标识。 */
     /** @param entityId Mob 的十进制 EntityUniqueID。 */
     /** @param dimensionId Mob 当前维度。 */
@@ -10142,6 +10151,22 @@ declare module "@mcpe/bridge" {
       memberName: string,
       options?: JavaCallOptions
     ): Promise<T>;
+    /** @side both。限 Android，沿用调用方清单执行侧，在 Java executor 执行。 */
+    /** 写入对象的公开可变字段。转换完整成功后执行一次原生 Field.set，final 字段返回 JAVA_FIELD_FINAL。需要 java.call，沿实际目标继续检查资源来源能力与宿主管理成员边界。成功完成时返回 undefined。 */
+    /** @permission 需要 java.call。 */
+    /** @param target 由当前模组拥有的 Java 对象句柄。 */
+    /** @param memberName 公开字段名称，须为非空字符串且不含 NUL。 */
+    /** @param value 按字段声明类型转换的新值，支持类描述符、递归数组、Uint8Array 和当前模组对象或回调句柄。引用字段接受 null，整数目标要求有限整数且在目标范围内。 */
+    /** @param options 兼容调用选项。字段写入在 Java executor 执行，thread、signal 与 timeoutMs 当前为保留字段。 */
+    set(target: JavaObject, memberName: string, value: JavaValue, options?: JavaCallOptions): Promise<void>;
+    /** @side both。限 Android，沿用调用方清单执行侧，在 Java executor 执行。 */
+    /** 写入类的公开可变静态字段。目标类按原 loader 解析，嵌套类参数复核调用方选中的 Dex 库，final 字段返回 JAVA_FIELD_FINAL。成功完成时返回 undefined。 */
+    /** @permission 需要 java.call。 */
+    /** @param target Java 类描述符，所选 Dex 库须仍由当前模组声明并加载。 */
+    /** @param memberName 公开 static 字段名称，须为非空字符串且不含 NUL。 */
+    /** @param value 按字段声明类型完整转换的新值，使用与 Java.set 相同的值复制、类型范围与句柄所有权规则。 */
+    /** @param options 兼容调用选项。字段写入在 Java executor 执行，thread、signal 与 timeoutMs 当前为保留字段。 */
+    setStatic(target: JavaClass, memberName: string, value: JavaValue, options?: JavaCallOptions): Promise<void>;
     /** 调用首个参数匹配的公开实例或静态方法。非公开实现类的实例方法沿同签名公开基类或接口调用，保留实际覆盖实现。需要 java.call。文件、网络、进程、反射和 load/loadLibrary 在执行前检查对应能力。Method.invoke/Constructor.newInstance/Field/可追溯 MethodHandle 继续核对实际目标，无法核验的句柄组合拒绝。无效句柄返回 JAVA_HANDLE_INVALID，跨模组句柄返回 JAVA_HANDLE_NOT_OWNED。 */
     /** @permission 需要 java.call。 */
     /** @param target Java 对象或类句柄。 */
@@ -11161,21 +11186,21 @@ declare module "@mcpe/bridge" {
     /** 实体稳定标识。 */
     readonly id: EntityId;
     /** 读取 Mob 装备槽的值副本。Player 与非 Mob 不支持该读取。 */
-    /** @throws ARMOR_DATA_UNRESOLVED 表示独立 Armor 尚未解析，完整装备快照无法读取；Entity.get 可发现 armorAvailable=false。 */
+    /** @throws ARMOR_DATA_UNRESOLVED 或 CARRIED_ITEM_DATA_UNRESOLVED 表示独立护甲或手持尚未解析；Entity.get 提供对应 availability 标记。 */
     /** @side server。需要 world.read。 */
     /** @param dimensionId Mob 当前维度。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     getEquipment(dimensionId: DimensionId, options?: RequestOptions): Promise<EntityEquipmentSnapshot>;
     /** 替换 HumanoidMonster 的指定装备槽；null 清空，护甲须匹配槽位。 */
-    /** @throws ARMOR_DATA_UNRESOLVED 表示目标护甲原始资料尚未解析，完整装备写入暂停。 */
+    /** @throws ARMOR_DATA_UNRESOLVED 表示目标护甲尚未解析；CARRIED_ITEM_DATA_UNRESOLVED 只拒绝未解析手持的 hand 写入，独立护甲槽仍可写。 */
     /** @side server。需要 world.write；通过 entity.equipment.slot.set.before/after gate。 */
     /** @param dimensionId 实体当前维度。 */
     /** @param slot hand、helmet、chestplate、leggings 或 boots。 */
     /** @param item 命名空间物品描述或 null。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
     setEquipmentSlot(dimensionId: DimensionId, slot: EntityEquipmentSlot, item: ItemDescriptor | null, options?: RequestOptions): Promise<EntityEquipmentMutationResult>;
-    /** 设置非玩家实体的原生空气储量 Air short，可写负值。 */
-    /** @side server。需要 world.write；entity.airSupply.set.before/after gate 会复核主体和旧 airSupply。自然呼吸变化不会追算。 */
+    /** 设置非玩家 Entity 的原生 Air short 计数，支持掉落物与 Mob，负值原样保留。 */
+    /** @side server。需要 world.write；entity.airSupply.set.before/after gate 复核原实例/可写区块、旧 airSupply 和 short metadata，自然呼吸改变旧值会拒绝，同区块内移动允许继续。current 报告服务端实际值。 */
     /** @param dimensionId 实体当前维度。 */
     /** @param airSupply 有符号整数 -32768..32767。 */
     /** @param options 调用选项；普通 signal/timeoutMs 不取消已入队宿主操作。 */
@@ -11202,13 +11227,13 @@ declare module "@mcpe/bridge" {
     hurt(dimensionId: DimensionId, amount: number, cause?: PlayerDamageCause,
       options?: EntityHurtOptions): Promise<EntityHurtResult>;
     /** 设置或清除该 Mob 的 AI 目标，targetEntityId 为 null 时清除目标。 */
-    /** @side server。需要 world.write；主体和目标都须是同维度可用 Mob。 */
+    /** @side server。需要 world.write；主体和目标都须是同维度可用 Mob。复核三者原实例/可写区块与目标写入代数，以及 Wolf 驯服/愤怒状态和 PigZombie/凋灵骷髅完整速度属性，预检原生 modifier 的有限计算后提交虚方法。 */
     /** @param dimensionId 主体当前维度。 */
     /** @param targetEntityId 目标 Mob 的十进制 EntityUniqueID，或 null。 */
     /** @param options 普通 signal/timeoutMs 不取消已入队操作。 */
     setTarget(dimensionId: DimensionId, targetEntityId: EntityId | null, options?: RequestOptions): Promise<EntityTargetMutationResult>;
     /** 设置该 Mob 的 persistenceRequired 标志，true/false 均可。 */
-    /** @side server。需要 world.write；后续自然参与 despawn 判断与正常 NBT 存档，不表示立即写盘。 */
+    /** @side server。需要 world.write；before 后复核原实体/可写区块和旧持久化标志，同区块内移动允许继续。写后参与原生 despawn 判断与正常 NBT 存档。 */
     /** @param dimensionId Mob 当前维度。 */
     /** @param persistent 是否要求持久化。 */
     /** @param options 普通 signal/timeoutMs 不取消已入队操作。 */
