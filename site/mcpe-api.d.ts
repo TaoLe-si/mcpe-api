@@ -9030,6 +9030,8 @@ declare module "@mcpe/bridge" {
     readonly expected: {
       /** 从玩家快照取得的当前选中快捷栏位置。 */
       readonly selectedSlot: number;
+      /** 可选的选中快捷栏所链接的真实背包槽。提供时拒绝等待期间的热栏重新映射。 */
+      readonly selectedInventorySlot?: number;
       /** 该物理槽的完整旧物品快照，空槽为 null。 */
       readonly item: ItemSnapshot | null;
       /** 可选的玩家实例标识，提供后须与游戏线程实例匹配。 */
@@ -9045,14 +9047,14 @@ declare module "@mcpe/bridge" {
     readonly position: Vec3i;
     /** 旧规范方块 ID 和 aux，提交前复核实例及相同旧值。 */
     readonly expected: { readonly id: BlockIdentifier; readonly aux: number };
-    /** 新规范方块 ID 和 aux。源与目标均须没有方块实体。 */
+    /** 新规范方块 ID 和 aux。实际替换时源与目标均须没有方块实体。与 expected 完全相同时只校验旧方块，允许方块实体位置。 */
     readonly block: { readonly id: BlockIdentifier; readonly aux: number };
   }
 
   export interface BlockEntityTransactionOptions {
     /** 参与同一事务的玩家物理槽位更新。 */
     readonly players?: readonly BlockEntityTransactionPlayerChange[];
-    /** 参与同一事务的普通方块替换，拒绝包含方块实体的源或目标。 */
+    /** 参与同一事务的方块旧态校验或普通方块替换。实际替换拒绝包含方块实体的源或目标。 */
     readonly blocks?: readonly BlockEntityTransactionBlockChange[];
   }
 
@@ -9080,7 +9082,7 @@ declare module "@mcpe/bridge" {
      * @param worldId 当前活动世界标识，所有 changes 必须属于此世界。
      * @param changes 事务列表。expected 从 get 的快照取得，禁止重复目标和重复物理槽位。有 players/blocks 时可为空。
      * @param options 同批玩家库存和普通方块变更。所有预期值在统一门禁前后比较，先完整写入再发原生通知。
-     * @returns 与 changes 顺序一致的提交后快照。冲突、取消、超时和旧世界以 Promise 拒绝。
+     * @returns 与 changes 顺序一致的整批提交快照，记录原生通知前的结果。邻接回调可能随后移除已失去支撑的方块。冲突、取消、超时和旧世界以 Promise 拒绝。
      * @throws BLOCK_ENTITY_TRANSACTION_CONFLICT 目标实例、区块实例、类型、完整库存或指定旧状态改变。
      * @example
      * const old = await Game.blockEntity.get(worldId, "overworld", position);

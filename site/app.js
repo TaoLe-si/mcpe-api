@@ -10315,7 +10315,7 @@ apiEntries.push(
     returns: "Subscription",
     thread: "游戏界面线程 → Node 门禁 → 游戏界面线程 → Node",
     async: "同步订阅 · 异步门禁与通知",
-    errors: "旧页按钮意图为 UI_SCREEN_STALE_ACTION，已隐藏/禁用控件为 UI_SCREEN_CONTROL_UNAVAILABLE。取消和超时使用 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。",
+    errors: "旧页按钮意图为 UI_SCREEN_STALE_ACTION，已隐藏/禁用控件为 UI_SCREEN_CONTROL_UNAVAILABLE。绑定容器的菜单、玩家所有者、距离或区块会话失效时返回 UI_SCREEN_CONTAINER_SESSION_INVALID。取消和超时使用 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。",
     example: 'events.before("ui.screen.action.before", event => {\n  if (event.data.action === "restricted") event.cancel("当前动作不可用");\n});\nevents.after("ui.screen.action.after", event => {\n  console.log(event.data.controlId, event.data.accepted, event.data.reason);\n});\nevents.on("ui.screen.action", event => {\n  console.log(event.screenId, event.sessionId, event.revision, event.controlId, event.action, event.value);\n});\nevents.on("ui.screen.closed", event => {\n  console.log(event.screenId, event.reason);\n});'
   },
   {
