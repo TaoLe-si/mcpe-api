@@ -1208,7 +1208,7 @@ const apiEntries = [
     returns: "Promise<PlayerInventorySlotMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
-    errors: "需要 world.write。槽位越界返回 INVENTORY_SLOT_OUT_OF_RANGE。非法命名空间格式返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。堆叠数或辅助值非法返回 ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE。typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家。player.inventory.slot.set.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+    errors: "需要 world.write。槽位越界返回 INVENTORY_SLOT_OUT_OF_RANGE。非法命名空间格式返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。堆叠数或辅助值非法返回 ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE。typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家。player.inventory.slot.set.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  const result = await player.setInventorySlot(0, { id: \"minecraft:apple\", count: 8 });\n  console.log(result.current);\n}",
   },
   {
@@ -1232,7 +1232,7 @@ const apiEntries = [
     returns: "Promise<PlayerEnchantmentsMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
-    errors: "需要 world.write。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+    errors: "需要 world.write。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  await player.setInventorySlot(9, { id: \"minecraft:diamond_sword\", count: 1 });\n  const result = await player.setEnchantments(9, [{ id: \"minecraft:sharpness\", level: 1 }]);\n  console.log(result);\n}",
   },
   {
@@ -1244,7 +1244,7 @@ const apiEntries = [
     returns: "Promise<PlayerGiveItemMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
-    errors: "需要 world.write。非法命名空间格式返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。count 不是正安全整数返回 ITEM_COUNT_OUT_OF_RANGE，辅助值非法返回 ITEM_AUX_OUT_OF_RANGE。typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家。player.inventory.item.give.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+    errors: "需要 world.write。非法命名空间格式返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。count 不是正安全整数返回 ITEM_COUNT_OUT_OF_RANGE，辅助值非法返回 ITEM_AUX_OUT_OF_RANGE。typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家。player.inventory.item.give.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  const result = await player.giveItem({ id: \"minecraft:apple\", count: 100 });\n  console.log(result.requested, result.accepted, result.remainder);\n}",
   },
   {
@@ -1268,7 +1268,7 @@ const apiEntries = [
     returns: "Promise<PlayerHotbarLinkMutationResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。客户端调用返回 SERVER_ONLY_API。热栏索引不在 0..8 返回 PLAYER_HOTBAR_SLOT_OUT_OF_RANGE，物理索引不在 9..44 返回 INVENTORY_SLOT_OUT_OF_RANGE。维度、玩家、可用性和背包错误分别按请求校验返回 DIMENSION_NOT_FOUND、PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE、PLAYER_DIMENSION_MISMATCH、PLAYER_EQUIPMENT_SYNC_UNAVAILABLE。物品使用期间返回 PLAYER_USING_ITEM。Gate 取消、超时或热栏/物品/会话在等待期间改变分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT、EVENT_GATE_STATE_CHANGED。options 接受 signal/timeoutMs 仅作兼容，不会中断已入队操作，其他字段拒绝。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+    errors: "需要 world.write。客户端调用返回 SERVER_ONLY_API。热栏索引不在 0..8 返回 PLAYER_HOTBAR_SLOT_OUT_OF_RANGE，物理索引不在 9..44 返回 INVENTORY_SLOT_OUT_OF_RANGE。维度、玩家、可用性和背包错误分别按请求校验返回 DIMENSION_NOT_FOUND、PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE、PLAYER_DIMENSION_MISMATCH、PLAYER_EQUIPMENT_SYNC_UNAVAILABLE。物品使用期间返回 PLAYER_USING_ITEM。Gate 取消、超时或热栏/物品/会话在等待期间改变分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT、EVENT_GATE_STATE_CHANGED。options 接受 signal/timeoutMs 仅作兼容，不会中断已入队操作，其他字段拒绝。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  const result = await player.linkHotbarSlot(subject.dimensionId, 0, 9);\n  console.log(result.changed, result.current);\n}",
   },
   {
@@ -1280,7 +1280,7 @@ const apiEntries = [
     returns: "Promise<PlayerInventorySwapMutationResult>",
     thread: "Node -> 服务端游戏队列 -> before 回调 -> 游戏 tick -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。player.inventory.slots.swap.before/after 对所有模组派发，20 游戏 tick 超时默认拒绝。玩家需存活、区域有效且没有使用物品。未链接热栏槽返回 INVENTORY_HOTBAR_SLOT_UNLINKED，映射无效返回 INVENTORY_HOTBAR_MAPPING_INVALID，正在使用物品返回 PLAYER_USING_ITEM，缺少同步发送器返回 PLAYER_EQUIPMENT_SYNC_UNAVAILABLE。恢复时复核玩家/连接/维度、背包对象、两端物品、热栏、会话/容器代数与权限，变化返回 EVENT_GATE_STATE_CHANGED。实际交换后发送背包与包含完整 userData 的 MobEquipmentPacket。未变化时两个发送标志均为 false。options 仅接受 signal 与有限非负 timeoutMs，作为兼容字段接收，未知字段拒绝。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+    errors: "需要 world.write。player.inventory.slots.swap.before/after 对所有模组派发，20 游戏 tick 超时默认拒绝。玩家需存活、区域有效且没有使用物品。未链接热栏槽返回 INVENTORY_HOTBAR_SLOT_UNLINKED，映射无效返回 INVENTORY_HOTBAR_MAPPING_INVALID，正在使用物品返回 PLAYER_USING_ITEM，缺少同步发送器返回 PLAYER_EQUIPMENT_SYNC_UNAVAILABLE。恢复时复核玩家/连接/维度、背包对象、两端物品、热栏、会话/容器代数与权限，变化返回 EVENT_GATE_STATE_CHANGED。实际交换后发送背包与包含完整 userData 的 MobEquipmentPacket。未变化时两个发送标志均为 false。options 仅接受 signal 与有限非负 timeoutMs，作为兼容字段接收，未知字段拒绝。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  const result = await player.swapInventorySlots(subject.dimensionId, 9, 10);\n  console.log(result.changed, result.current);\n}",
   },
   {
@@ -1292,7 +1292,7 @@ const apiEntries = [
     returns: "Promise<PlayerDropInventoryItemResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。客户端调用返回 SERVER_ONLY_API。slot 必须为 0..44，count 必须是 1..255 的正整数且不超过堆叠数量。错误包括 PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_SNAPSHOT_UNAVAILABLE、PLAYER_TARGET_CHANGED、EVENT_GATE_STATE_CHANGED 和 ITEM_DROP_FAILED。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+    errors: "需要 world.write。客户端调用返回 SERVER_ONLY_API。slot 必须为 0..44，count 必须是 1..255 的正整数且不超过堆叠数量。错误包括 PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_SNAPSHOT_UNAVAILABLE、PLAYER_TARGET_CHANGED、EVENT_GATE_STATE_CHANGED 和 ITEM_DROP_FAILED。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  const inventory = await player.getInventory();\n  const item = inventory.slots.find(slot => slot.slot >= 9 && slot.slot <= 44);\n  if (item) console.log(await player.dropInventoryItem(item.slot, 1, false));\n}",
   },
   {
@@ -1384,11 +1384,11 @@ const apiEntries = [
     category: "oop",
     side: "server",
     signature: "player.setXpTakeDelay(ticks: number, options?: RequestOptions): Promise<PlayerExperiencePickupDelayResult>",
-    description: "设置服务端玩家的经验拾取延迟字段。ticks 必须是 0..2147483647 整数，0 立即解除拾取冷却。计时按玩家 tick 自然递减，不持久化也不发送网络同步。before 事件携带 gate 建立时旧值，提交时允许计时自然变化并写入请求值。",
+    description: "设置服务端玩家的经验拾取延迟，ticks 为 0..2147483647 整数，0 立即解除冷却。before 提供建立门禁时的旧值，提交时按玩家实际递减累计和计时变更代数复核。中途改值后恢复相同值、经验球重新设置冷却、等级重置、重载或原玩家和区块变化会拒绝旧请求。延迟保持临时运行期状态，请求值从实际提交时生效。",
     returns: "Promise<PlayerExperiencePickupDelayResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only",
-    errors: "需要 world.write。客户端调用返回 SERVER_ONLY_API，参数无效返回 INVALID_PLAYER_WRITE_REQUEST，玩家或连接状态改变返回 PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE 或 PLAYER_TARGET_CHANGED。所有已加载模组可取消 player.experience.pickupDelay.set.before，gate 错误按 EVENT_GATE_* 返回。 模组 before 门禁保存并重验 Player 实例代次，同 ID 和连接下的新实例返回 PLAYER_TARGET_CHANGED。",
+    errors: "需要 world.write。客户端返回 SERVER_ONLY_API，参数无效返回 INVALID_PLAYER_WRITE_REQUEST，玩家或连接改变返回 PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE 或 PLAYER_TARGET_CHANGED。区块不可用返回 CHUNK_NOT_LOADED，冷却变更代数或旧态变化返回 EVENT_GATE_STATE_CHANGED。所有已加载模组可取消 player.experience.pickupDelay.set.before，超时等门禁错误按 EVENT_GATE_* 返回。",
     example: "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  const result = await player.setXpTakeDelay(0);\n  console.log(result.current);\n}",
   },
   {
@@ -1652,7 +1652,7 @@ const apiEntries = [
     returns: "Promise<PlayerInventorySnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
-    errors: "需要 world.read。未找到玩家或背包时返回 PLAYER_NOT_FOUND。客户端只读当前连接 Level 的本地数据，不能表示远程服务端状态。",
+    errors: "需要 world.read。未找到玩家或背包时返回 PLAYER_NOT_FOUND。客户端只读当前连接 Level 的本地数据，不能表示远程服务端状态。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  console.log(await player.getInventory());\n}",
   },
   {
@@ -1664,7 +1664,7 @@ const apiEntries = [
     returns: "Promise<PlayerHotbarSnapshot>",
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · side both",
-    errors: "需要 world.read。参数格式错误返回 INVALID_GAME_READ_REQUEST，玩家不存在返回 PLAYER_NOT_FOUND，客户端显式指定其他玩家返回 PLAYER_TARGET_NOT_LOCAL，背包缺失返回 PLAYER_INVENTORY_UNAVAILABLE。选中槽、链接越界或热栏数量不一致返回 HOST_STATE_INCONSISTENT。普通 signal/timeoutMs 不取消已入队读取。",
+    errors: "需要 world.read。参数格式错误返回 INVALID_GAME_READ_REQUEST，玩家不存在返回 PLAYER_NOT_FOUND，客户端显式指定其他玩家返回 PLAYER_TARGET_NOT_LOCAL，背包缺失返回 PLAYER_INVENTORY_UNAVAILABLE。选中槽、链接越界或热栏数量不一致返回 HOST_STATE_INCONSISTENT。普通 signal/timeoutMs 不取消已入队读取。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  console.log(await player.getHotbar());\n}",
   },
   {
@@ -1712,7 +1712,7 @@ const apiEntries = [
     returns: "Promise<PlayerHasResourceSnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
-    errors: "参数错误返回 INVALID_GAME_READ_REQUEST，世界未连接/不匹配返回 WORLD_NOT_CONNECTED/WORLD_NOT_FOUND，玩家不存在返回 PLAYER_NOT_FOUND。",
+    errors: "参数错误返回 INVALID_GAME_READ_REQUEST，世界未连接/不匹配返回 WORLD_NOT_CONNECTED/WORLD_NOT_FOUND，玩家不存在返回 PLAYER_NOT_FOUND。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example: "const world = await mcpe.runtime.currentWorld();\nif (!world) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst players = await world.queryEntities({ type: \"minecraft:player\", limit: 256 });\nconst subject = players[0];\nif (subject) {\n  const player = world.player(subject.id);\n  console.log(await player.hasResource(\"minecraft:stone\"));\n}",
   },
   {
@@ -3755,7 +3755,7 @@ const apiEntries = [
     thread: "游戏队列 -> Node",
     async: "异步 · both",
     errors:
-      "需要 world.read。未找到玩家或背包时返回 PLAYER_NOT_FOUND。客户端只读当前连接 Level 的本地数据，不能表示远程服务端状态。",
+      "需要 world.read。未找到玩家或背包时返回 PLAYER_NOT_FOUND。客户端只读当前连接 Level 的本地数据，不能表示远程服务端状态。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst world = await Game.world.snapshot(connection.worldId);\nconst playerId = world.playerIds[0];\nif (playerId) {\n  const inventory = await Game.player.getInventory(connection.worldId, playerId);\n  for (const item of inventory.slots) {\n    console.log(item.slot, item.id, item.count, item.aux, item.userData);\n  }\n}',
   },
@@ -3771,7 +3771,7 @@ const apiEntries = [
     thread: "Node -> 游戏线程 -> Node",
     async: "异步 · both · world.read",
     errors:
-      "需要 world.read。参数格式错误返回 INVALID_GAME_READ_REQUEST，玩家不存在返回 PLAYER_NOT_FOUND，客户端显式指定其他玩家返回 PLAYER_TARGET_NOT_LOCAL，背包缺失返回 PLAYER_INVENTORY_UNAVAILABLE；选中槽、链接越界或热栏数量不一致返回 HOST_STATE_INCONSISTENT。普通 signal/timeoutMs 不取消已入队读取。",
+      "需要 world.read。参数格式错误返回 INVALID_GAME_READ_REQUEST，玩家不存在返回 PLAYER_NOT_FOUND，客户端显式指定其他玩家返回 PLAYER_TARGET_NOT_LOCAL，背包缺失返回 PLAYER_INVENTORY_UNAVAILABLE；选中槽、链接越界或热栏数量不一致返回 HOST_STATE_INCONSISTENT。普通 signal/timeoutMs 不取消已入队读取。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst hotbar = await Game.player.getHotbar(connection.worldId);\nconsole.log(hotbar.selectedSlot, hotbar.selectedInventorySlot, hotbar.selectedItem);\nfor (const link of hotbar.slots) console.log(link.slot, link.inventorySlot, link.item?.id);\nconst player = await mcpe.runtime.currentPlayer();\nif (player) console.log((await player.getHotbar()).selectionSuppressed);',
   },
@@ -3787,7 +3787,7 @@ const apiEntries = [
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only · world.write",
     errors:
-      "需要 world.write。客户端调用返回 SERVER_ONLY_API。热栏索引不在 0..8 返回 PLAYER_HOTBAR_SLOT_OUT_OF_RANGE，物理索引不在 9..44 返回 INVENTORY_SLOT_OUT_OF_RANGE；维度、玩家、可用性和背包错误分别按请求校验返回 DIMENSION_NOT_FOUND、PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE、PLAYER_DIMENSION_MISMATCH、PLAYER_EQUIPMENT_SYNC_UNAVAILABLE。物品使用期间返回 PLAYER_USING_ITEM。Gate 取消、超时或热栏/物品/会话在等待期间改变分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT、EVENT_GATE_STATE_CHANGED。options 接受 signal/timeoutMs 仅作兼容，不会中断已入队操作，其他字段拒绝。",
+      "需要 world.write。客户端调用返回 SERVER_ONLY_API。热栏索引不在 0..8 返回 PLAYER_HOTBAR_SLOT_OUT_OF_RANGE，物理索引不在 9..44 返回 INVENTORY_SLOT_OUT_OF_RANGE；维度、玩家、可用性和背包错误分别按请求校验返回 DIMENSION_NOT_FOUND、PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE、PLAYER_DIMENSION_MISMATCH、PLAYER_EQUIPMENT_SYNC_UNAVAILABLE。物品使用期间返回 PLAYER_USING_ITEM。Gate 取消、超时或热栏/物品/会话在等待期间改变分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT、EVENT_GATE_STATE_CHANGED。options 接受 signal/timeoutMs 仅作兼容，不会中断已入队操作，其他字段拒绝。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example:
       "if (await Runtime.side() !== \"server\") throw new Error(\"SERVER_ONLY_API\");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error(\"WORLD_NOT_CONNECTED\");\nconst world = await Game.world.snapshot(connection.worldId);\nconst playerId = world.playerIds[0];\nconst snapshot = playerId ? await Game.player.get(connection.worldId, playerId) : null;\nif (snapshot) {\n  const result = await Game.player.linkHotbarSlot(\n    connection.worldId,\n    0,\n    12,\n    snapshot.id,\n    { dimensionId: snapshot.dimensionId }\n  );\n  console.log(result.changed, result.current.selectedInventorySlot);\n  // inventorySlot 传 null 可取消链接；Player OOP 需使用带稳定 ID 的句柄。\n  const player = mcpe.world(connection.worldId).player(snapshot.id);\n  await player.linkHotbarSlot(snapshot.dimensionId, 0, null);\n}",
   },
@@ -3914,7 +3914,7 @@ const apiEntries = [
     thread: "游戏队列 -> Node",
     async: "异步 · both · world.read",
     errors:
-      "参数错误返回 INVALID_GAME_READ_REQUEST，世界未连接/不匹配返回 WORLD_NOT_CONNECTED/WORLD_NOT_FOUND，玩家不存在返回 PLAYER_NOT_FOUND。",
+      "参数错误返回 INVALID_GAME_READ_REQUEST，世界未连接/不匹配返回 WORLD_NOT_CONNECTED/WORLD_NOT_FOUND，玩家不存在返回 PLAYER_NOT_FOUND。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst result = await Game.player.hasResource(connection.worldId, "minecraft:stone");\nconsole.log(result.resourceId, result.hasResource, result.playerUniqueId);',
   },
@@ -4416,12 +4416,12 @@ const apiEntries = [
     signature:
       "Game.player.setXpTakeDelay(worldId: WorldId, ticks: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerExperiencePickupDelayResult>",
     description:
-      "设置服务端玩家的经验拾取延迟字段。ticks 必须是 0..2147483647 整数，0 立即解除拾取冷却。计时按玩家 tick 自然递减，不持久化也不发送网络同步。before 事件携带 gate 建立时旧值，提交时允许计时自然变化并写入请求值。",
+      "设置服务端玩家的经验拾取延迟，ticks 为 0..2147483647 整数，0 立即解除冷却。player.experience.pickupDelay.set.before 提供门禁旧值，恢复时只允许玩家真正递减的计时变化，并复核原玩家、维度、连接、原可写区块和计时变更代数。经验球重新设置冷却、改值后还原、等级重置或重载也会使旧请求失效。延迟保持临时运行期状态，after 和成功结果报告实际提交值。",
     returns: "Promise<PlayerExperiencePickupDelayResult>",
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only",
     errors:
-      "需要 world.write。客户端调用返回 SERVER_ONLY_API，参数无效返回 INVALID_PLAYER_WRITE_REQUEST，玩家或连接状态改变返回 PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE 或 PLAYER_TARGET_CHANGED。所有已加载模组可取消 player.experience.pickupDelay.set.before，gate 错误按 EVENT_GATE_* 返回。",
+      "需要 world.write。客户端返回 SERVER_ONLY_API，参数无效返回 INVALID_PLAYER_WRITE_REQUEST，玩家或连接改变返回 PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE 或 PLAYER_TARGET_CHANGED。区块不可用返回 CHUNK_NOT_LOADED，冷却变更代数或旧态变化返回 EVENT_GATE_STATE_CHANGED。所有已加载模组可取消 before，超时等门禁错误按 EVENT_GATE_* 返回。",
     example:
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (connection.worldId) {\n  const result = await Game.player.setXpTakeDelay(connection.worldId, 0);\n  console.log(result.current.xpTakeDelay);\n}',
   },
@@ -4485,7 +4485,7 @@ const apiEntries = [
     thread: "Node -> 服务端游戏 tick -> Node",
     async: "异步 · server only",
     errors:
-      "需要 world.write。客户端调用返回 SERVER_ONLY_API。slot 必须为 0..44，count 必须是 1..255 的正整数且不超过堆叠数量。错误包括 PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_SNAPSHOT_UNAVAILABLE、PLAYER_TARGET_CHANGED、EVENT_GATE_STATE_CHANGED 和 ITEM_DROP_FAILED。",
+      "需要 world.write。客户端调用返回 SERVER_ONLY_API。slot 必须为 0..44，count 必须是 1..255 的正整数且不超过堆叠数量。错误包括 PLAYER_NOT_FOUND、PLAYER_NOT_AVAILABLE、ITEM_NOT_FOUND、ITEM_COUNT_OUT_OF_RANGE、ITEM_SNAPSHOT_UNAVAILABLE、PLAYER_TARGET_CHANGED、EVENT_GATE_STATE_CHANGED 和 ITEM_DROP_FAILED。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example:
       'if (await Runtime.side() !== "server") throw new Error("SERVER_ONLY_API");\nconst connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst dropped = await Game.player.dropInventoryItem(connection.worldId, 0, 1, false);\nconsole.log(dropped.entityId, dropped.droppedCount, dropped.current.item);',
   },
@@ -4660,7 +4660,7 @@ const apiEntries = [
     returns: "Promise<PlayerEnchantmentsMutationResult>",
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
-    errors: "需要 world.write。槽位必须为 0..44，越界返回 INVENTORY_SLOT_OUT_OF_RANGE，空槽返回 ITEM_NOT_FOUND，附魔结构非法返回 ENCHANTMENT_LIST_INVALID 或 ENCHANTMENT_ENTRY_INVALID。未注册、重复、等级越界、不适用或冲突分别返回 ENCHANT_NOT_FOUND、ENCHANT_DUPLICATE_ID、ENCHANT_LEVEL_OUT_OF_RANGE、ENCHANT_NOT_APPLICABLE 或 ENCHANT_INCOMPATIBLE。门禁等待期间物品 NBT 或玩家实例变化返回 EVENT_GATE_STATE_CHANGED 或 PLAYER_TARGET_CHANGED。客户端指定其他玩家返回 PLAYER_TARGET_NOT_LOCAL，服务端同步不可用返回 PLAYER_INVENTORY_SYNC_UNAVAILABLE。",
+    errors: "需要 world.write。槽位必须为 0..44，越界返回 INVENTORY_SLOT_OUT_OF_RANGE，空槽返回 ITEM_NOT_FOUND，附魔结构非法返回 ENCHANTMENT_LIST_INVALID 或 ENCHANTMENT_ENTRY_INVALID。未注册、重复、等级越界、不适用或冲突分别返回 ENCHANT_NOT_FOUND、ENCHANT_DUPLICATE_ID、ENCHANT_LEVEL_OUT_OF_RANGE、ENCHANT_NOT_APPLICABLE 或 ENCHANT_INCOMPATIBLE。门禁等待期间物品 NBT 或玩家实例变化返回 EVENT_GATE_STATE_CHANGED 或 PLAYER_TARGET_CHANGED。客户端指定其他玩家返回 PLAYER_TARGET_NOT_LOCAL，服务端同步不可用返回 PLAYER_INVENTORY_SYNC_UNAVAILABLE。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example:
       '// 需要 world.read 和 world.write；仅对实际持有的耐久物品设置原版耐久附魔。\nconst player = await mcpe.runtime.currentPlayer();\nif (!player) throw new Error("PLAYER_NOT_FOUND");\nconst inventory = await player.getInventory();\nconst slot = inventory.slots.find(entry => entry.id === "minecraft:diamond_sword");\nif (slot) {\n  const result = await Game.player.setEnchantments(player.worldId, player.id, slot.slot, [\n    { id: "minecraft:unbreaking", level: 3 }\n  ]);\n  console.log(result.slot, result.current?.item.id, result.current?.enchantments);\n}',
   },
@@ -4676,7 +4676,7 @@ const apiEntries = [
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.write。槽位越界返回 INVENTORY_SLOT_OUT_OF_RANGE。非法命名空间格式返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。堆叠数或辅助值非法返回 ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE；typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家。player.inventory.slot.set.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。",
+      "需要 world.write。槽位越界返回 INVENTORY_SLOT_OUT_OF_RANGE。非法命名空间格式返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。堆叠数或辅助值非法返回 ITEM_COUNT_OUT_OF_RANGE、ITEM_AUX_OUT_OF_RANGE；typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家。player.inventory.slot.set.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst player = await mcpe.runtime.currentPlayer();\nif (!player) throw new Error("PLAYER_NOT_FOUND");\nconst result = await Game.player.setInventorySlot(connection.worldId, 0, {\n  id: "minecraft:apple",\n  count: 8,\n  aux: 0\n}, player.id);\nconsole.log(result.slot, result.current?.item?.id, result.current?.item?.count);',
   },
@@ -4692,7 +4692,7 @@ const apiEntries = [
     thread: "Node -> 游戏 tick -> Node",
     async: "异步 · side both",
     errors:
-      "需要 world.write。非法命名空间格式返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。count 不是正安全整数返回 ITEM_COUNT_OUT_OF_RANGE，辅助值非法返回 ITEM_AUX_OUT_OF_RANGE；typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家。player.inventory.item.give.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。",
+      "需要 world.write。非法命名空间格式返回 INVALID_ITEM_ID，未知物品路径返回 ITEM_NOT_FOUND。count 不是正安全整数返回 ITEM_COUNT_OUT_OF_RANGE，辅助值非法返回 ITEM_AUX_OUT_OF_RANGE；typed userData 无效时返回对应 NBT_* 错误。客户端只能写本地玩家，服务端可指定玩家。player.inventory.item.give.before 可取消，before gate 最多等待 20 个游戏 tick，取消和超时分别返回 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT。 历史背包物品与当前注册或槽布局不兼容时返回 CONTAINER_ITEMS_UNRESOLVED，原始 Inventory 仍保存，恢复兼容定义后重新载入可恢复。",
     example:
       'const connection = await Runtime.connection();\nif (!connection.worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst player = await mcpe.runtime.currentPlayer();\nif (!player) throw new Error("PLAYER_NOT_FOUND");\nconst result = await Game.player.giveItem(connection.worldId, {\n  id: "minecraft:apple",\n  count: 1000\n}, player.id);\nconsole.log(result.requested, result.accepted, result.remainder);',
   },
@@ -5488,7 +5488,7 @@ const apiEntries = [
     signature:
       "Game.blockEntity.get(worldId: WorldId, dimensionId: DimensionId, position: Vec3i, options?: RequestOptions): Promise<BlockEntitySnapshot>",
     description:
-      "读取指定维度的方块实体数据副本。自定义实体的 type 为其命名空间 ID，data.customState 为 typed NBT compound。配置原生容器时，data.container 提供容量和按索引排列的槽位，空槽为 null。自定义资料分别提供 customStateAvailable 和 containerAvailable，历史定义不兼容时对应字段为 false 并省略 section，原始 NBT 保留，兼容定义恢复后重新载入可恢复。dimensionId 必须显式传入。",
+      "读取指定维度的方块实体数据副本。自定义实体的 type 为其命名空间 ID，data.customState 为 typed NBT compound。配置原生容器时，data.container 提供容量和按索引排列的槽位，空槽为 null。自定义资料分别提供 customStateAvailable 和 containerAvailable，历史定义不兼容时对应字段为 false 并省略 section，原始 NBT 保留，兼容定义恢复后重新载入可恢复。原生 Container 的 itemsAvailable=false 表示历史库存尚未解析，Items 不展开，开箱与自动化暂停。dimensionId 必须显式传入。",
     returns: "Promise<BlockEntitySnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",
@@ -8826,7 +8826,7 @@ apiEntries.push(
     "category": "native",
     "side": "both",
     "signature": "module.call<K extends keyof TFunctions>(functionName: K, ...args: NativeCallArgs<TFunctions[K]>): Promise<NativeCallResult<TFunctions[K]>>",
-    "description": "通过 Native.mod(modId) 句柄调用模块的 mcpe.native.v1 on_call。functionName 由模块分派，全部尾随参数按顺序序列化为 JSON 数组。目标须属于调用方自身或已解析的依赖闭包，实际执行受调用方 manifest side 约束。所有 Native 调用共用无容量上限的串行执行器，尾随 RequestOptions 形状对象也作为业务数据传入。",
+    "description": "通过 Native.mod(modId) 句柄调用模块的 mcpe.native.v1 on_call。全部尾随参数复制成 JSON 数组，结果经当前 jsoncpp Reader 解释后规范化成单个 JSON 值。保留 Reader 可解释的旧输入形式，非有限数拒绝，原始和规范化结果均限 1 MiB。目标属于调用方自身或已解析依赖，执行受调用方 side 约束。串行队列无容量上限，停止时取消待执行请求并等待在途调用后卸载。尾随 RequestOptions 也作为业务数据。",
     "returns": "Promise<NativeCallResult<TFunctions[K]>>",
     "thread": "Node -> Native executor -> Node",
     "async": "异步 · native.call",
@@ -8838,7 +8838,7 @@ apiEntries.push(
     "category": "native",
     "side": "both",
     "signature": "library.call<K extends string & keyof TExports>(functionName: K, ...args: NativeCallArgs<TExports[K]>): Promise<NativeCallResult<TExports[K]>>",
-    "description": "通过 Native.library(libraryId) 句柄调用解析选中的 Native 库 on_call。函数名和全部尾随 JSON 参数交给提供者分派，共用串行 Native executor。调用受调用方 manifest side 约束，库提供者清单决定其 ABI 能力。尾随 RequestOptions 形状对象也作为业务数据传入。",
+    "description": "通过 Native.library(libraryId) 句柄调用选中库的 on_call。函数名和全部尾随 JSON 参数复制后交给提供者分派，共用串行 Native executor。结果经当前 jsoncpp Reader 解释后规范化，保留其可解释输入形式，非有限数拒绝，原始和规范化结果均限 1 MiB。调用受调用方 side 约束，库提供者清单决定 ABI 能力。尾随 RequestOptions 也作为业务数据。",
     "returns": "Promise<NativeCallResult<TExports[K]>>",
     "thread": "Node -> Native executor -> Node",
     "async": "异步 · Android · native.call",
@@ -9289,7 +9289,7 @@ apiEntries.push(
     side: "both",
     status: "implemented",
     signature: "blockEntity.get(options?: RequestOptions): Promise<BlockEntitySnapshot>",
-    description: "读取指定维度的方块实体数据副本。自定义实体的 type 为其命名空间 ID，data.customState 为 typed NBT compound。配置原生容器时，data.container 提供容量和按索引排列的槽位，空槽为 null。自定义资料分别提供 customStateAvailable 和 containerAvailable，历史定义不兼容时对应字段为 false 并省略 section，原始 NBT 保留，兼容定义恢复后重新载入可恢复。dimensionId 必须显式传入。",
+    description: "读取指定维度的方块实体数据副本。自定义实体的 type 为其命名空间 ID，data.customState 为 typed NBT compound。配置原生容器时，data.container 提供容量和按索引排列的槽位，空槽为 null。自定义资料分别提供 customStateAvailable 和 containerAvailable，历史定义不兼容时对应字段为 false 并省略 section，原始 NBT 保留，兼容定义恢复后重新载入可恢复。原生 Container 的 itemsAvailable=false 表示历史库存尚未解析，Items 不展开，开箱与自动化暂停。dimensionId 必须显式传入。",
     returns: "Promise<BlockEntitySnapshot>",
     thread: "游戏队列 -> Node",
     async: "异步 · side both",

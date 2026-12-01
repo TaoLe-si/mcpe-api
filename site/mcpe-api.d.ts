@@ -5725,6 +5725,8 @@ declare module "@mcpe/bridge" {
     readonly isInCreativeMode?: boolean;
     /** Player 是否有个人重生点，仅 Player 快照提供。 */
     readonly hasRespawnPosition?: boolean;
+    /** Player 提供。false 表示背包历史物品尚未解析，原始 Inventory 保留且背包读写与转移暂停。 */
+    readonly inventoryAvailable?: boolean;
     /** 实体当前是否存活。 */
     readonly alive: boolean;
     /** Entity::isRemoved() 的实例状态；与 alive 分开表示。 */
@@ -7729,12 +7731,12 @@ declare module "@mcpe/bridge" {
     /** @param playerId 玩家名或 EntityUniqueID 十进制字符串；省略/null/空字符串使用本地玩家。 */
     /** @param options 所有已加载模组可取消 player.experience.set.before；20 个游戏 tick 超时拒绝。 */
     setExperience(worldId: WorldId, level: number, progress: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerExperienceMutationResult>;
-    /** 设置玩家存档的经验拾取延迟计时器；0 可立即解除拾取冷却。该字段按 tick 自然递减，不持久化也不网络同步。 */
-    /** @side server。需要 world.write；提交时允许计时自然变化并覆盖为请求值。 */
+    /** 设置玩家经验拾取延迟，0 立即解除冷却。该字段随玩家实际 tick 递减，保持临时运行期状态。 */
+    /** @side server。需要 world.write，允许真实自然递减，其他冷却改值、等级重置或重载使旧请求失效。 */
     /** @param worldId 目标世界标识。 */
     /** @param ticks 非负整数，范围 0..2147483647。 */
     /** @param playerId 玩家标识；省略/null/空字符串使用本地玩家。 */
-    /** @param options 所有已加载模组可取消 player.experience.pickupDelay.set.before；20 个游戏 tick 超时拒绝。 */
+    /** @param options 所有已加载模组可取消 player.experience.pickupDelay.set.before，提交时复核原玩家、维度、区块、连接及计时变更代数，20 游戏 tick 超时拒绝。 */
     setXpTakeDelay(worldId: WorldId, ticks: number, playerId?: PlayerId | null, options?: RequestOptions): Promise<PlayerExperiencePickupDelayResult>;
     /** 设置玩家整数生命值。最大值由目标玩家当前 maxHealth 决定。 */
     /** @side both。客户端只修改当前连接 Level 的本地玩家状态。 */
@@ -8103,6 +8105,8 @@ declare module "@mcpe/bridge" {
     readonly data: Readonly<Record<string, JsonValue>> & {
       /** 自定义方块实体提供。false 表示历史 CustomState 与当前定义不兼容，原始 NBT 仍完整保存在存档中，此时省略 customState 并拒绝覆盖。 */
       readonly customStateAvailable?: boolean;
+      /** 原生 Container 方块实体提供。false 表示历史 Items 与当前物品注册或槽布局不兼容，原始列表保留，容器访问与自动化暂停。 */
+      readonly itemsAvailable?: boolean;
       /** 自定义方块实体提供。true 表示已声明且完整恢复的容器可用；false 时省略 container，历史未解析物品仍保存在原始 NBT 中。 */
       readonly containerAvailable?: boolean;
       readonly customState?: BlockEntityCustomState;
@@ -10008,7 +10012,7 @@ declare module "@mcpe/bridge" {
   /** 已加载 Native 模组的类型化函数表。 */
   export interface NativeModule<TFunctions extends object = NativeFunctionTable> {
     /** @side both。调用受调用方模组的 execution.side 约束。mcpe.native.v1 没有逐导出函数的 side 字段。 */
-    /** 调用 Native 模组导出的函数。 */
+    /** 调用 Native 模组导出的函数。结果经当前 jsoncpp Reader 解释并规范化为单个 JSON 值，非有限数拒绝，原始和规范化结果均限 1 MiB。宿主停止取消待执行请求，在途调用完成后卸载。 */
     /** @param functionName ABI 函数名称。 */
     /** @param args 按顺序传给 on_call 的全部 JSON 业务参数，尾随对象也作为业务数据传入。 */
     /** @permission 需要 native.call，且目标 Native 模组必须是调用方模组或其已解析依赖闭包中的成员。 */
@@ -10023,6 +10027,7 @@ declare module "@mcpe/bridge" {
     /**
      * @side both。限 Android，调用受调用方模组的 execution.side 约束。
      * 调用选中库的 mcpe.native.v1 on_call，并异步返回其 JSON 结果。
+     * 结果经当前 jsoncpp Reader 解释后规范化，保留其可解释输入形式。非有限数拒绝，原始和规范化结果均限 1 MiB。
      * @param functionName 由提供者的 on_call 分派的非空业务函数名。
      * @param args 全部作为 JSON 业务参数按顺序传给 on_call，尾随对象也作为业务数据传入。
      * @permission 需要 native.call 和已解析的 kind: "native" 库依赖。
@@ -11365,10 +11370,10 @@ declare module "@mcpe/bridge" {
     /** @param progress 有限数值，范围 [0, 1)。 */
     /** @param options 所有已加载模组可取消 player.experience.set.before；20 个游戏 tick 超时拒绝。 */
     setExperience(level: number, progress: number, options?: RequestOptions): Promise<PlayerExperienceMutationResult>;
-    /** 设置该玩家经验拾取冷却，计时按玩家 tick 递减，不持久化也不网络同步。 */
+    /** 设置该玩家经验拾取冷却，计时随玩家实际 tick 递减，保持临时运行期状态。 */
     /** @side server。需要 world.write。 */
     /** @param ticks 0..2147483647 的整数；0 立即解除拾取冷却。 */
-    /** @param options 所有已加载模组可取消 player.experience.pickupDelay.set.before；自然计时变化不导致拒绝。 */
+    /** @param options before 可取消并允许真实自然递减，中途改值、经验球重设、重载、等级重置或原玩家和区块变化会拒绝旧请求。 */
     setXpTakeDelay(ticks: number, options?: RequestOptions): Promise<PlayerExperiencePickupDelayResult>;
     /** 设置该玩家整数生命值。 */
     /** @side both。需要 world.write；客户端只写入当前连接世界的本地副本。 */
