@@ -9496,6 +9496,8 @@ declare module "@mcpe/bridge" {
     readonly id?: ItemIdentifier;
     /** 桶物品显示名称，省略时为流体名称加 ` Bucket`。 */
     readonly name?: string;
+    /** 桶物品按游戏语言显示的名称，回退规则与 ItemRegistryDefinition 相同。 */
+    readonly nameTranslations?: Readonly<Record<string, string>>;
     /** 物品图标图集键或活动资源包中的纹理路径，省略时按 water/lava profile 使用原版水桶/岩浆桶图标。 */
     readonly icon?: string;
   }
@@ -9518,6 +9520,8 @@ declare module "@mcpe/bridge" {
     readonly id: ItemIdentifier;
     /** 可选的显示名称。 */
     readonly name?: string;
+    /** 自定义流体方块与对应方块物品的本地化显示名称，回退规则与 BlockRegistryDefinition 相同。 */
+    readonly nameTranslations?: Readonly<Record<string, string>>;
     readonly data: FluidDefinitionData;
   }
 
@@ -9852,7 +9856,16 @@ declare module "@mcpe/bridge" {
     readonly data: {
       readonly defaultState: BlockEntityCustomState;
       /** 可选的原生容器，初始为空。size 为 int 可表示的正整数，实际创建受可用内存约束；托管世界本地玩家可打开其双栏界面。 */
-      readonly container?: { readonly size: number };
+      readonly container?: {
+        /** 真实库存槽数，必须为正整数。 */
+        readonly size: number;
+        /** 按真实库存索引声明玩家及自动化操作规则，未列出的槽沿用一般容器行为。 */
+        readonly slots?: readonly ContainerSlotRule[];
+        /** 默认状态中顶层 byte 字段名，值非零时禁止玩家取放全部槽，机器事务和自动化按各自规则执行。 */
+        readonly playerLockField?: string;
+        /** 默认状态中顶层 int 字段名，按各槽 playerMaskBit 检查玩家可用槽。 */
+        readonly playerSlotMaskField?: string;
+      };
     };
     readonly dependsOn?: readonly (string | RegistryDefinitionReference)[];
     readonly libraries?: readonly (string | RegistryLibraryReference)[];
@@ -10302,6 +10315,8 @@ declare module "@mcpe/bridge" {
     readonly id: ItemIdentifier;
     /** 方块显示名称。 */
     readonly name: string;
+    /** 游戏语言到显示名称的映射，例如 { zh_CN: "电炉", en_US: "Electric furnace" }。按完整语言、同语言、en_US、name 顺序回退，语言切换后生效。 */
+    readonly nameTranslations?: Readonly<Record<string, string>>;
     /** terrain atlas 中非空的全表面兜底纹理名。textures 未指定的方向面使用此纹理。 */
     readonly texture: string;
     /** 可选的逐面纹理名。可只覆写部分方向，省略的方向回退到 texture。 */
@@ -10390,6 +10405,8 @@ declare module "@mcpe/bridge" {
     readonly id: ItemIdentifier;
     /** 物品显示名称，不能为空。 */
     readonly name: string;
+    /** 游戏语言到显示名称的映射。名称在客户端显示时读取当前游戏语言，物品 ID 与存档标识使用命名空间 ID。 */
+    readonly nameTranslations?: Readonly<Record<string, string>>;
     /** 最大堆叠数，范围 1 到 255；省略时使用 64。 */
     readonly maxStackSize?: number;
     /** 最大耐久值，范围 0 到 32767；省略或传 0 表示不可损耗。 */
@@ -10797,6 +10814,36 @@ declare module "@mcpe/bridge" {
 
   export type UiScreenControl = UiScreenButton | UiScreenLabel | UiScreenProgress | UiScreenImage | UiScreenScroll | UiScreenItem;
 
+  /** 原生库存槽操作规则。slot 始终是实际库存索引，role 和 label 只描述用途。玩家与自动化规则在原生执行，机器内部事务仍可写入产物。 */
+  export interface ContainerSlotRule {
+    /** 真实库存索引，必须处于 0 到 size - 1，同一规则数组中唯一。 */
+    readonly slot: number;
+    /** 原模组界面的槽 ID，用于对应原布局。 */
+    readonly guiSlotId?: number;
+    /** 槽位用途，例如 input、output、fuel、catalyst、charge。用途名称不自动增加限制。 */
+    readonly role?: string;
+    /** 客户端显示的槽位标签，模组应按本机游戏语言提供。 */
+    readonly label?: string;
+    /** 是否允许玩家放入，默认 true。 */
+    readonly canInsert?: boolean;
+    /** 是否允许玩家取出，默认 true。 */
+    readonly canExtract?: boolean;
+    /** 是否允许漏斗等自动化插入，默认 true。 */
+    readonly automationInsert?: boolean;
+    /** 是否允许自动化抽取，默认 true。 */
+    readonly automationExtract?: boolean;
+    /** 外来插入的物品白名单，省略为任意物品，空数组拒绝插入。aux 省略时接受该物品全部辅助值。 */
+    readonly allowedItems?: readonly { readonly id: ItemIdentifier; readonly aux?: number }[];
+    /** 该槽允许的最大堆叠数，整数 1 到 255，同时受物品本身的上限约束。 */
+    readonly maxCount?: number;
+    /** playerSlotMaskField 指定的 int 中必须置位的索引，范围 0 到 30。 */
+    readonly playerMaskBit?: number;
+    /** 控制界面是否显示该槽，默认 true。原生玩家权限仍由注册规则验证。 */
+    readonly visible?: boolean;
+    /** 破坏库存时不掉落该槽内容，适用于只读的配方示意物品。 */
+    readonly noDrop?: boolean;
+  }
+
   export interface UiScreenDefinition {
     /** 默认 screen。hud 将原生控件叠加在游戏 HUD，保留其它区域的游戏输入，菜单打开时暂停显示。hud 使用 button/label/progress/image/item，容器和滚动列表沿用 screen 模式。 */
     readonly mode?: "screen" | "hud";
@@ -10813,6 +10860,8 @@ declare module "@mcpe/bridge" {
       readonly dimensionId: DimensionId;
       /** 整数方块坐标，目标需已加载并位于玩家 8 格交互范围内。 */
       readonly position: Vec3i;
+      /** 对应真实库存索引的标签与显示状态。界面不能改写方块实体注册时的权限。 */
+      readonly slots?: readonly ContainerSlotRule[];
     };
   }
 
@@ -10844,6 +10893,8 @@ declare module "@mcpe/bridge" {
     readonly title?: string;
     /** 已存在控件的内容更新，标题单独更新时可传空数组。 */
     readonly controls: readonly UiScreenControlPatch[];
+    /** 更新已绑定库存的标签与显示状态，slot 集合须与打开界面时相同，不能更换目标容器。 */
+    readonly containerSlots?: readonly ContainerSlotRule[];
   }
 
   export interface UiScreenCloseResult extends UiScreenReceipt { readonly closed: true; }
@@ -10896,6 +10947,8 @@ declare module "@mcpe/bridge" {
 
   /** client 方法需要客户端表面与活动世界。本地房主的 both 模组可在 Runtime.side 为 server 时使用，由宿主转发到客户端表面。server 方法在权威世界发送消息。 */
   export interface GameUiApi {
+    /** @side client。需要 ui.message。在游戏线程读取本机选择的语言，例如 zh_CN 或 en_US，可在进入世界前调用。 */
+    getLocale(): Promise<string>;
     /**
      * @side client。需要 ui.message、活动世界和客户端表面。使用游戏原生 screen、button、label、scroll 与容器控件。
      * @param definition 标题、设计尺寸及原生控件。container 绑定本机玩家的真实方块实体库存。
@@ -13443,6 +13496,8 @@ declare module "@mcpe/bridge" {
 
   /** 游戏内 UI 包装。需要 ui.message。client 方法要求客户端表面与活动世界，支持本地 both 房主的服务端默认上下文。server 方法在权威世界发送消息。 */
   export interface Ui {
+    /** @side client。需要 ui.message。读取本机游戏语言，返回与 Game.ui.getLocale 相同的语言代码。 */
+    getLocale(): Promise<string>;
     /** @side client。需要 ui.message。通过 Game.ui.openScreen 构造游戏原生界面。 */
     /** @param definition 原生控件与可选的物理容器绑定，坐标使用 designWidth/designHeight。 */
     openScreen(definition: UiScreenDefinition): Promise<UiScreenReceipt>;

@@ -10555,6 +10555,36 @@ apiEntries.push({
     example: raw.example.replaceAll("api.Network.send", "mcpe.network.send")});
 }
 
+apiEntries.push({
+  id: "Game.ui.getLocale", category: "ui", side: "client", status: "implemented",
+  signature: "Game.ui.getLocale(): Promise<string>",
+  description: "读取本机游戏选中的语言代码，例如 zh_CN 或 en_US。调用排入客户端游戏线程，读取语言选择的当前值，可在进入世界前使用。界面打开时重新读取可跟随玩家切换语言。",
+  returns: "Promise<string>", thread: "Node → 客户端游戏线程 → Node", async: "异步 · client · ui.message",
+  errors: "需要声明 ui.message。无客户端表面或服务端专用模组返回 CLIENT_ONLY_API，宿主世代改变返回 GAME_COMMAND_STALE。",
+  example: 'const locale = await Game.ui.getLocale();\nconsole.log(locale);\nconst language = await mcpe.ui.getLocale();\nconsole.log(language);'
+});
+{
+  const raw = apiEntries.find(entry => entry.id === "Game.ui.getLocale");
+  apiEntries.push({ ...raw, id: "mcpe.Ui.getLocale", category: "oop",
+    signature: "mcpe.ui.getLocale(): Promise<string>",
+    example: 'const locale = await mcpe.ui.getLocale();\nconsole.log(locale);' });
+}
+for (const id of ["Game.registry.registerBlock", "Game.registry.registerItem", "Game.registry.registerFluid"]) {
+  const entry = apiEntries.find(value => value.id === id);
+  if (entry) entry.description += " nameTranslations 可提供语言代码到显示名称的映射，原生按当前客户端游戏语言选择，依次回退同语言、en_US 和 name。该字段不改变命名空间标识。";
+}
+{
+  const entry = apiEntries.find(value => value.id === "Game.registry.registerCustom");
+  if (entry) {
+    entry.description += " block_entity 的 data.container.slots 按真实库存索引声明 label、role、玩家插取和自动化插取规则。用途标签不自动产生权限限制。playerLockField 指向顶层 byte 热锁，playerSlotMaskField 指向顶层 int 槽位结构掩码，各槽 playerMaskBit 选择对应位。noDrop 的槽在破坏时不掉物，适用于配方示意。机器内部库存事务仍可生成产物。";
+    entry.example += '\nawait Game.registry.registerCustom("block_entity", { id: "example:processor_inventory", data: { defaultState: {type: "compound", value: {locked: {type: "byte", value: 0}}}, container: {size: 2, playerLockField: "locked", slots: [{slot: 0, role: "input", label: "原料", automationExtract: false}, {slot: 1, role: "output", label: "产物", automationInsert: false}]}}});';
+  }
+}
+for (const id of ["Game.ui.openScreen", "Game.ui.updateScreen"]) {
+  const entry = apiEntries.find(value => value.id === id);
+  if (entry) entry.description += " 物理容器支持 slots 角色标签和 visible 显隐，补丁使用 containerSlots 更新相同真实 slot 集合。显示字段不能改写注册的服务器权限。空槽点选后可将背包物品放入指定槽，已占槽短点取出，点标签或长按可选作续入目标。";
+}
+
 const list = document.querySelector("#function-list");
 const detail = document.querySelector("#function-detail");
 const search = document.querySelector("#api-search");
