@@ -7259,6 +7259,22 @@ id: "mcpe.Entity.get",
       "const connection = await Runtime.connection();\nif (connection.connected && connection.worldId) {\n  await Game.world.snapshot(connection.worldId);\n}",
   },
   {
+    id: "Runtime.observedWorldTick",
+    category: "runtime",
+    side: "both",
+    status: "implemented",
+    signature: "Runtime.observedWorldTick(worldId: WorldId): number | null",
+    description:
+      "同步读取当前模组 Node 上下文已从原生世界事件收到的最新刻数，无需额外清单权限。world.created 入队时建立初始刻数为 0 的新代次，该事件开始派发后读数才有效。world.tick 进入 Node 时立即更新缓存，旧事件回调 await 期间也可读取最新值。world.stopping 进入 Node 时立即使读数失效。",
+    returns: "number | null。无世界、世界标识不匹配或新 world.created 尚未开始派发时为 null。",
+    thread: "当前模组 Node 上下文内的世界事件缓存",
+    async: "同步",
+    errors:
+      "worldId 非字符串、为空或含 NUL 时同步抛出 TypeError。旧模组上下文同步抛出 MOD_UNLOADED。同一 worldId 重开后，新 world.created 尚未开始派发期间，旧回调读取返回 null。",
+    example:
+      'events.on("world.tick", event => {\n  const latest = Runtime.observedWorldTick(event.worldId);\n  if (latest === null) return;\n  console.log("最新已观测刻数", latest, "事件积压刻数", Math.max(0, latest - event.tick));\n});',
+  },
+  {
     id: "mcpe.runtime.currentWorld",
     category: "oop",
     side: "both",
@@ -9672,6 +9688,19 @@ apiEntries.push(
     "async": "异步",
     "errors": "没有可用世界时返回 connected=false、kind=none，不会因未连接而拒绝。客户端本地写入结果不代表远程服务端已提交。 模组卸载后调用返回 MOD_UNLOADED。",
     "example": "const connection = await mcpe.runtime.connection();\nconsole.log(connection.connected, connection.kind, connection.worldId, connection.authority);"
+  },
+  {
+    "id": "mcpe.Runtime.observedWorldTick",
+    "category": "oop",
+    "side": "both",
+    "status": "implemented",
+    "signature": "mcpe.runtime.observedWorldTick(worldId: WorldId): number | null",
+    "description": "当前模组 Runtime 包装的同步读取方法，使用原生世界事件在 Node 中推进的最新刻数缓存。world.created 开始派发后生效，world.stopping 进入 Node 时立即失效。无需额外清单权限。",
+    "returns": "number | null。无世界、世界标识不匹配或新 world.created 尚未开始派发时为 null。",
+    "thread": "当前模组 Node 上下文内的世界事件缓存",
+    "async": "同步",
+    "errors": "worldId 非字符串、为空或含 NUL 时同步抛出 TypeError。旧模组包装同步抛出 MOD_UNLOADED。同一 worldId 重开且新 world.created 尚未开始派发时返回 null。",
+    "example": 'events.on("world.tick", event => {\n  const latest = mcpe.runtime.observedWorldTick(event.worldId);\n  if (latest !== null) console.log("最新已观测刻数", latest);\n});'
   },
   {
     "id": "mcpe.Runtime.resolveLibrary",

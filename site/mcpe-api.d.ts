@@ -12025,6 +12025,19 @@ declare module "@mcpe/bridge" {
     hasClientSurface(): Promise<boolean>;
     /** 读取当前世界连接状态。客户端未进世界时 connected 为 false。 */
     connection(): Promise<RuntimeConnection>;
+    /**
+     * @side both。同步读取当前模组 Node 上下文从原生世界事件收到的最新刻数，无需额外清单权限。
+     * world.created 入队时先建立刻数为 0 的新世界代次，该事件开始派发后读数才有效。world.tick 进入 Node 时立即推进缓存，即使旧事件回调仍在 await 中也能读到最新值。
+     * world.stopping 进入 Node 时立即失效。无世界、worldId 不匹配、同 ID 世界重开后新的 world.created 尚未开始派发时返回 null。
+     * 非法 worldId 同步抛出 TypeError，模组上下文已卸载时同步抛出 MOD_UNLOADED。
+     * @param worldId 要读取刻数的世界标识，必须为非空且不含 NUL 的字符串。
+     * @example
+     * events.on("world.tick", event => {
+     *   const latest = Runtime.observedWorldTick(event.worldId);
+     *   if (latest !== null) console.log(latest, Math.max(0, latest - event.tick));
+     * });
+     */
+    observedWorldTick(worldId: WorldId): number | null;
     /** 查询当前模组可见的已解析库。 */
     /** @param libraryId 库标识。 */
     resolveLibrary(
