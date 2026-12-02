@@ -10582,7 +10582,21 @@ for (const id of ["Game.registry.registerBlock", "Game.registry.registerItem", "
 }
 for (const id of ["Game.ui.openScreen", "Game.ui.updateScreen"]) {
   const entry = apiEntries.find(value => value.id === id);
-  if (entry) entry.description += " 物理容器支持 slots 角色标签和 visible 显隐，补丁使用 containerSlots 更新相同真实 slot 集合。显示字段不能改写注册的服务器权限。空槽点选后可将背包物品放入指定槽，已占槽短点取出，点标签或长按可选作续入目标。";
+  if (entry) entry.description += " 物理容器支持 slots 角色标签和 visible 显隐，补丁使用 containerSlots 更新相同真实 slot 集合。layout:'machine' 使用原生熔炉式布局：全宽标题、左侧背包与右侧机器工作区。slots 的 x/y/width/height 和 controls 共用右侧工作区设计坐标，原生按统一比例适配并居中，无需把机器槽排成箱子网格。本地绑定直接打开，无需先调用 openContainerAt。显示字段不能改写注册的服务器权限。空槽点选后可将背包物品放入指定槽，已占槽短点取出，长按可选作续入目标。progress 可用 texture、uv、uvSize、textureSize 和 direction 绘制裁剪材质，direction 为 0 下到上、1 右到左、2 上到下、3 左到右，默认 3。";
+}
+{
+  const entry = apiEntries.find(value => value.id === "Game.ui.openScreen");
+  if (entry) entry.example += '\n// 目标已注册为两个物理槽的机器，直接使用熔炉式工作区打开。\nawait Game.ui.openScreen({\n  title: "加工机", layout: "machine", designWidth: 240, designHeight: 180,\n  container: { dimensionId: "overworld", position: {x: 8, y: 64, z: 8}, slots: [\n    {slot: 0, label: "原料", x: 32, y: 48, width: 32, height: 32},\n    {slot: 1, label: "产物", x: 156, y: 48, width: 32, height: 32}\n  ]},\n  controls: [\n    {id: "progress", type: "progress", x: 88, y: 56, width: 40, height: 16, value: 0.5, direction: 3},\n    {id: "toggle", type: "button", x: 32, y: 128, width: 80, height: 28, text: "停止", action: "toggle"}\n  ]\n});';
+}
+
+{
+  const entry = apiEntries.find(value => value.id === "Game.entity.query");
+  if (entry) entry.description += " withinAny 可传多个范围的并集，与 within 互斥；原生在同一请求内按首次命中顺序去重，再检查 limit。多台机器可共用一次查询，超过并集上限时可拆分范围。";
+}
+
+{
+  const entry = apiEntries.find(value => value.id === "events.on");
+  if (entry) entry.description += " world.tick 监听器返回的 Promise 会计入本次脚本 tick 完成。宿主在原世界线程继续处理异步 API 与取消回调，并等待本次 tick 完成后推进下一次模拟；耗时脚本会降低整个世界的推进速度。监听器自行启动且不返回的任务仍由模组管理。";
 }
 
 const list = document.querySelector("#function-list");

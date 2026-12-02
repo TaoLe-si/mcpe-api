@@ -253,6 +253,7 @@ declare module "@mcpe/bridge" {
     /** 世界创建完成。宿主通知通过 Node 队列异步投递，before 监听器不能回滚已完成的创建。 */
     "world.created": { readonly worldId: WorldId; readonly seed: number };
     /** 世界 tick 已完成。事件已排回 Node，取消只影响模组自己的派发结果。 */
+    /** 每次真实世界模拟推进后派发。返回的 Promise 参与本次脚本 tick 完成确认；宿主在原世界线程继续服务异步 API 与可取消回调。单次续体服务最多等待 1 秒，耗时工作应分步执行。 */
     "world.tick": { readonly worldId: WorldId; readonly tick: number };
     /** 世界即将关闭。队列中的迟到事件可能被丢弃，before 监听器不能阻止宿主关闭。 */
     "world.stopping": { readonly worldId: WorldId };
@@ -3321,7 +3322,7 @@ declare module "@mcpe/bridge" {
       data: T,
       options?: RequestOptions
     ): Promise<EventDispatchResult>;
-    /** 注册生命周期或游戏完成事件监听器。engine.init 返回的 Promise 参与内容冻结前的启动等待，失败使宿主启动失败。 */
+    /** 注册生命周期或游戏完成事件监听器。engine.init 的 Promise 参与内容冻结前的启动等待；world.tick 的 Promise 参与本次模拟完成确认。自行启动且不返回的任务由模组管理生命周期。 */
     /** @param name 事件名称。 */
     /** @param listener 接收事件载荷的回调。 */
     /** @param options 优先级、并发策略和取消信号。 */
@@ -6364,6 +6365,8 @@ declare module "@mcpe/bridge" {
     readonly tags?: readonly string[];
     /** 可选的空间范围。省略时以本地玩家坐标为中心，无本地玩家时使用原点，半径为 64。显式 dimensionId 保留相同坐标范围。 */
     readonly within?: SpatialQuery;
+    /** 多个原生空间范围的并集。与 within 互斥，非空；实体按首次命中顺序去重后返回，limit 对并集生效。适用于多台机器共享附近实体读取。 */
+    readonly withinAny?: readonly SpatialQuery[];
     /** 结果数量限制，默认 64，当前允许整数 1..256。超过时返回 QUERY_LIMIT_EXCEEDED，结果保持原生遍历顺序。 */
     readonly limit?: number;
   }
@@ -10747,6 +10750,14 @@ declare module "@mcpe/bridge" {
     readonly text?: string;
     /** 点击时送入 ui.screen.action.action 的字符串，默认 click。 */
     readonly action?: string;
+    /** 可选原生纹理按钮图像，路径相对活动资源包 InUserPackage。 */
+    readonly texture?: string;
+    /** 按钮图像的像素原点，默认 [0,0]。 */
+    readonly uv?: readonly [number, number];
+    /** 按钮图像的像素区域宽高，默认等于 textureSize。 */
+    readonly uvSize?: readonly [number, number];
+    /** 完整按钮材质的像素宽高，各分量大于 0，默认 [256,256]。 */
+    readonly textureSize?: readonly [number, number];
     /** 仅 mode:"hud"。按下立即发送 value:true，松开、失焦或取消发送 value:false。持有期间的界面更新保留按压状态。关闭与世界退出时也应在 ui.screen.closed/level.leave 处理器清除脚本按压状态。 */
     readonly hold?: boolean;
   }
@@ -10767,6 +10778,16 @@ declare module "@mcpe/bridge" {
     readonly text?: string;
     /** 0..1 的 RGB 或 RGBA 填充色。 */
     readonly color?: UiScreenColor;
+    /** 填充方向：0 从下向上，1 从右向左，2 从上向下，3 从左向右；默认 3。 */
+    readonly direction?: 0 | 1 | 2 | 3;
+    /** 可选进度材质。按 value 裁剪纹理与目标区域，路径相对活动资源包 InUserPackage。 */
+    readonly texture?: string;
+    /** 进度材质的像素原点，默认 [0,0]。 */
+    readonly uv?: readonly [number, number];
+    /** 材质中完整进度图的像素宽高，默认等于 textureSize。 */
+    readonly uvSize?: readonly [number, number];
+    /** 完整材质的像素宽高，默认 [256,256]，各分量必须大于 0。 */
+    readonly textureSize?: readonly [number, number];
   }
 
   export interface UiScreenImage extends UiScreenControlBase {
@@ -10847,6 +10868,8 @@ declare module "@mcpe/bridge" {
   export interface UiScreenDefinition {
     /** 默认 screen。hud 将原生控件叠加在游戏 HUD，保留其它区域的游戏输入，菜单打开时暂停显示。hud 使用 button/label/progress/image/item，容器和滚动列表沿用 screen 模式。 */
     readonly mode?: "screen" | "hud";
+    /** machine 使用原生熔炉式布局：全宽标题、左侧完整背包、右侧独立机器工作区，槽位与控件共享该工作区设计坐标。无 container 的零槽界面使用全内容区。仅用于 screen。 */
+    readonly layout?: "machine";
     /** 非空原生界面标题，最多 512 UTF-8 字节。 */
     readonly title: string;
     /** 设计空间宽高，范围 1..16384，默认分别为 1000 和 600。 */
@@ -10854,15 +10877,25 @@ declare module "@mcpe/bridge" {
     readonly designHeight?: number;
     /** 最多 256 个原生控件，id 在该界面内唯一。 */
     readonly controls: readonly UiScreenControl[];
-    /** 绑定本机玩家可访问的原生方块实体容器。库存区域由原生菜单持有，controls 排列于其下方。 */
+    /** 绑定本机玩家可访问的原生方块实体容器。库存由原生菜单持有；默认 controls 位于底部，layout:"machine" 时位于右侧工作区。本地绑定可直接打开，无需先调用 openContainerAt。 */
     readonly container?: {
       /** 必须显式填写玩家当前维度。远程客户端须已有同位置的原生容器会话。 */
       readonly dimensionId: DimensionId;
       /** 整数方块坐标，目标需已加载并位于玩家 8 格交互范围内。 */
       readonly position: Vec3i;
       /** 对应真实库存索引的标签与显示状态。界面不能改写方块实体注册时的权限。 */
-      readonly slots?: readonly ContainerSlotRule[];
+      readonly slots?: readonly UiScreenContainerSlot[];
     };
+  }
+
+  /** 物理槽位的界面描述。坐标只影响显示与命中区域，不能改写注册的服务端库存权限。 */
+  export interface UiScreenContainerSlot extends ContainerSlotRule {
+    /** layout:"machine" 中的槽位左上角设计坐标，省略时由原生布局排列。 */
+    readonly x?: number;
+    readonly y?: number;
+    /** 槽位设计宽高，必须大于 0。四个坐标/尺寸字段需一同提供。 */
+    readonly width?: number;
+    readonly height?: number;
   }
 
   export interface UiScreenReceipt {
@@ -10876,6 +10909,9 @@ declare module "@mcpe/bridge" {
 
   export interface UiScreenControlPatch {
     readonly id: string;
+    /** 更新既有控件在设计空间中的横、纵坐标，各为 0..16384 的有限数值；尺寸与 action 绑定保持不变。 */
+    readonly x?: number;
+    readonly y?: number;
     readonly text?: string;
     readonly value?: number;
     readonly enabled?: boolean;
@@ -10884,6 +10920,16 @@ declare module "@mcpe/bridge" {
     readonly items?: readonly UiScreenScrollItem[];
     /** 仅用于只读 item 控件。 */
     readonly item?: UiScreenDisplayItem | null;
+    /** 仅用于 image/progress/button 控件，更新活动资源包内的相对材质路径。 */
+    readonly texture?: string;
+    /** 更新材质完整像素宽高，各分量大于 0，最多 32768。 */
+    readonly textureSize?: readonly [number, number];
+    /** 材质像素原点，各分量 0..32768。 */
+    readonly uv?: readonly [number, number];
+    /** 选取的材质像素区域宽高，各分量 0..32768。 */
+    readonly uvSize?: readonly [number, number];
+    /** 仅用于 progress 控件，0 下到上、1 右到左、2 上到下、3 左到右。 */
+    readonly direction?: 0 | 1 | 2 | 3;
   }
 
   export interface UiScreenPatch {
@@ -10894,7 +10940,7 @@ declare module "@mcpe/bridge" {
     /** 已存在控件的内容更新，标题单独更新时可传空数组。 */
     readonly controls: readonly UiScreenControlPatch[];
     /** 更新已绑定库存的标签与显示状态，slot 集合须与打开界面时相同，不能更换目标容器。 */
-    readonly containerSlots?: readonly ContainerSlotRule[];
+    readonly containerSlots?: readonly UiScreenContainerSlot[];
   }
 
   export interface UiScreenCloseResult extends UiScreenReceipt { readonly closed: true; }
