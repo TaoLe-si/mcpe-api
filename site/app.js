@@ -13,8 +13,13 @@ const categories = {
   storage: "存储",
   oop: "面向对象",
   runtime: "运行时",
+  network: "模组通信",
 };
 const serverOnlyApis = new Set([
+  "Render.publishScene",
+  "Render.removePublishedScene",
+  "mcpe.Render.publishScene",
+  "mcpe.Render.removePublishedScene",
   "Game.entity.getFallingBlock",
   "Game.entity.setFallingBlock",
   "mcpe.Entity.getFallingBlock",
@@ -180,7 +185,8 @@ const clientOnlyApis = new Set([
   "Render.setLayer",
   "Render.removeLayer",
   "Render.submitWorld",
-  "mcpe.Render",
+  "Render.updateScene",
+  "Render.removeScene",
 ]);
 const signalAwareApis = new Set([
   "Game.system.sleep",
@@ -5974,14 +5980,14 @@ id: "mcpe.Entity.get",
     signature:
       "Game.registry.registerBlock(definition: BlockRegistryDefinition): Promise<RegistryResult>",
     description:
-      "在服务端注册自定义方块定义。id 必须使用当前模组命名空间。texture 是 terrain atlas 中的全表面兜底纹理，BlockRegistryDefinition.textures 可用 up、down、north、south、west、east 覆写方块各面；每个 Box 也可通过 textures 设置逐盒面纹理。逐盒纹理只对最终 visualBoxes 生效，未指定的面先回退到方块级 textures，再回退到 texture。shape.boxes 省略 visualBoxes 时作为默认视觉几何；显式 visualBoxes 替换 boxes 的视觉几何，其列表中的每个 Box 单独决定贴图。material 选择一个已注册的原版材质类别，会沿用其可燃、可替换、液体、移动阻挡、透明度、破坏和工具语义，any 不允许；材质本身不会选择渲染层、碰撞或遮挡形状。lightEmission 为 0..1 强度，按引擎规则换算为独立的 0..15 发光级别；lightBlock 为显式 0..15 阻光级别，省略时从遮挡盒派生，显式值覆盖派生结果。friction 必须是大于 0 的有限值。gravity 可选且须是有限非负数、转 float 后仍有限，省略为 1；它只影响破坏 TerrainParticle 每 tick 执行 vy -= gravity * 0.04，不影响世界掉落方块或实体物理。thickness 可选且必须为有限非负值、转 float 后仍有限，省略为 0；它用于实体 collisionThickness 与阴影高度，且大于 0 时原版 water-blocking 判断为 false，不改变 shape box。renderLayer 是 0..8 的原始渲染层槽位索引。brightnessGamma 可选，必须为有限非负数，省略时保留基础 Block 的 1.0；它以 pow(shade, gamma) 调整世界平面着色和 AO，gamma=0 时这些 shade 项全亮。seasonTinted 默认 false；设为 true 必须显式指定 renderLayer 6 或 7，并启用现有季节材质/tint 路径。textureIsotropic 可设 true 为所有面启用，也可传六面布尔对象；仅对世界方块表面做按位置和面的确定性 UV 旋转，不影响 GUI 图标。canBuildOver 默认 false，设为 true 会影响原版方块放置与替换判断。waterBlocking 省略时沿用原版 thickness/material 规则，显式布尔值覆盖最终水/熔岩流动阻挡判定，不改变形状或渲染。pathable 省略时沿用材质 blocksMotion 规则，显式布尔值只覆盖寻路判定；true 可能让寻路规划穿过仍有碰撞的方块。waterSpreadDropsResources 默认 true；设为 false 时水流/水桶替换目标方块前不调用资源掉落，熔岩流动特殊分支不变。comparatorSignal 可声明 0..15 整数模拟输入，显式 0 也表示信号源；省略则不提供信号源。它仅供比较器读取，不直接输出红石电源，也不创建方块实体或容器。redstoneAttachable 默认 true；false 会影响按钮侧面支撑与红石火把侧面放置，顶部支撑独立判断。obstructsChests 省略时沿用 isSolid()；显式布尔值只控制材质通过 isSolidBlocking() 预检查后的上方箱子开箱阻挡，不改一般 solidity、碰撞或渲染。canSlide 默认 false；设为 true 后，HeavyBlock 列扫描/下落逻辑可将此方块视为可滑动目标，但普通自定义 Block 不会因此自行下落。soundProfile 选择已有原版音效预设；也可以用 sound 定义四种自定义音效事件名、音量和音调，但二者不能同时指定。sound 中的事件名必须是声音定义已有的完整事件 ID，宿主不会自动增加 step./dig. 前缀。volume 是原版音量基值，各播放路径还会缩放；需要静音时使用 soundProfile: silent。creativeCategory 选择已有的创造模式分类。mapColor 可自定义地图颜色，省略时沿用材质默认颜色。tintColor 是固定 RGBA 表面乘数，缺省为白色，影响世界方块面、三角顶点颜色、GUI 图标、手持方块和掉落物渲染；它不是 JS 回调，且与 mapColor 相互独立。collisionBoxes、selectionBoxes、visualBoxes、occlusionBoxes 分别控制碰撞、选取、绘制和遮挡。triangles 会在 visualBoxes 之外附加视觉三角面，每项恰有三个顶点，position 和 uv 各分量为有限 0..1 数值；绕序叉乘确定平面法线，位置不能共线。vertex.normal 可选地指定自定义顶点法线，每分量为有限 -1..1 数值且不能是零向量，宿主会归一化；省略时使用平面法线。法线按顶点插值并用于逐点方向光照。doubleSided 默认 false，true 时绘制两面并反转显式或默认法线。每个 vertex 可用 color 指定 RGBA，省略时为白色；颜色通道乘以方块整体颜色及面向光照，alpha 参与顶点混合，GPU 在三角面内插值。triangle.texture 省略时只回退到方块级 texture。三角面不改变碰撞、选取或遮挡，mesh-only 方块应设置 visualBoxes: []。shape.variants 使用必填的 stateMask/stateValue 按 aux 选择变体，stateMask/stateValue 是 0..255 整数且 stateValue 不能设置掩码外的位。变体按 Y、X、Z 顺序旋转，再绕方块中心缩放（scale 各轴为 (0,4]，省略为 1），最后平移（translation 各轴为 -1..1，省略为 0）；变换可使局部几何超出 0..1。匹配项按 stateMask 置位数量最多优先，同等数量按声明顺序选择首项。面级遮挡与完整不透明渲染判定使用当前 aux 变换后的 occlusionBoxes。上下文 solid blocking、顶底支撑与整格遮挡使用当前 aux 的变换后盒子并集，覆盖判定限定为当前单位方块。全局静态 mSolid/mLightBlock、BlockType 属性与依赖静态 solidity 的 AO 路径仍由基础 shape 派生。未匹配时使用基础 shape。每个盒子是方块局部坐标中的轴对齐盒，坐标须在 0..1 且 min 每轴严格小于 max。客户端与服务端必须运行兼容版本的模组引擎并加载一致定义。 placement 可按输入 aux、点击面、yaw4、轴向和点击高度确定性组合放置数据。base=input 保留自定义方块物品 aux 的低 8 位，最终 aux 由碰撞预检、门禁后的重新预检与实际写入共用，多个碰撞盒间的空隙保持可用。 loot 可声明内联掉落或加权掉落表及 Silk Touch 掉落。ticks 启用原版随机刻或放置后计划刻，并通过 block.tick 异步通知。",
+      "在服务端注册自定义方块定义。id 必须使用当前模组命名空间。texture 是 terrain atlas 中的全表面兜底纹理，BlockRegistryDefinition.textures 可用 up、down、north、south、west、east 覆写方块各面；每个 Box 也可通过 textures 设置逐盒面纹理。逐盒纹理只对最终 visualBoxes 生效，未指定的面先回退到方块级 textures，再回退到 texture。shape.boxes 省略 visualBoxes 时作为默认视觉几何；显式 visualBoxes 替换 boxes 的视觉几何，其列表中的每个 Box 单独决定贴图。material 选择一个已注册的原版材质类别，会沿用其可燃、可替换、液体、移动阻挡、透明度、破坏和工具语义，any 不允许；材质本身不会选择渲染层、碰撞或遮挡形状。lightEmission 为 0..1 强度，按引擎规则换算为独立的 0..15 发光级别；lightBlock 为显式 0..15 阻光级别，省略时从遮挡盒派生，显式值覆盖派生结果。friction 必须是大于 0 的有限值。gravity 可选且须是有限非负数、转 float 后仍有限，省略为 1；它只影响破坏 TerrainParticle 每 tick 执行 vy -= gravity * 0.04，不影响世界掉落方块或实体物理。thickness 可选且必须为有限非负值、转 float 后仍有限，省略为 0；它用于实体 collisionThickness 与阴影高度，且大于 0 时原版 water-blocking 判断为 false，不改变 shape box。renderLayer 是 0..8 的原始渲染层槽位索引。brightnessGamma 可选，必须为有限非负数，省略时保留基础 Block 的 1.0；它以 pow(shade, gamma) 调整世界平面着色和 AO，gamma=0 时这些 shade 项全亮。seasonTinted 默认 false；设为 true 必须显式指定 renderLayer 6 或 7，并启用现有季节材质/tint 路径。textureIsotropic 可设 true 为所有面启用，也可传六面布尔对象；仅对世界方块表面做按位置和面的确定性 UV 旋转，不影响 GUI 图标。canBuildOver 默认 false，设为 true 会影响原版方块放置与替换判断。redstoneConsumer 默认 false，true 会在放置与区块重新加载时创建原生红石输入节点，可通过 getCircuitState 读取实际电力。waterBlocking 省略时沿用原版 thickness/material 规则，显式布尔值覆盖最终水/熔岩流动阻挡判定，不改变形状或渲染。pathable 省略时沿用材质 blocksMotion 规则，显式布尔值只覆盖寻路判定；true 可能让寻路规划穿过仍有碰撞的方块。waterSpreadDropsResources 默认 true；设为 false 时水流/水桶替换目标方块前不调用资源掉落，熔岩流动特殊分支不变。comparatorSignal 可声明 0..15 整数模拟输入，显式 0 也表示信号源；省略则不提供信号源。它仅供比较器读取，不直接输出红石电源，也不创建方块实体或容器。redstoneAttachable 默认 true；false 会影响按钮侧面支撑与红石火把侧面放置，顶部支撑独立判断。obstructsChests 省略时沿用 isSolid()；显式布尔值只控制材质通过 isSolidBlocking() 预检查后的上方箱子开箱阻挡，不改一般 solidity、碰撞或渲染。canSlide 默认 false；设为 true 后，HeavyBlock 列扫描/下落逻辑可将此方块视为可滑动目标，但普通自定义 Block 不会因此自行下落。soundProfile 选择已有原版音效预设；也可以用 sound 定义四种自定义音效事件名、音量和音调，但二者不能同时指定。sound 中的事件名必须是声音定义已有的完整事件 ID，宿主不会自动增加 step./dig. 前缀。volume 是原版音量基值，各播放路径还会缩放；需要静音时使用 soundProfile: silent。creativeCategory 选择已有的创造模式分类。mapColor 可自定义地图颜色，省略时沿用材质默认颜色。tintColor 是固定 RGBA 表面乘数，缺省为白色，影响世界方块面、三角顶点颜色、GUI 图标、手持方块和掉落物渲染；它不是 JS 回调，且与 mapColor 相互独立。collisionBoxes、selectionBoxes、visualBoxes、occlusionBoxes 分别控制碰撞、选取、绘制和遮挡。triangles 会在 visualBoxes 之外附加视觉三角面，每项恰有三个顶点，position 和 uv 各分量为有限 0..1 数值；绕序叉乘确定平面法线，位置不能共线。vertex.normal 可选地指定自定义顶点法线，每分量为有限 -1..1 数值且不能是零向量，宿主会归一化；省略时使用平面法线。法线按顶点插值并用于逐点方向光照。doubleSided 默认 false，true 时绘制两面并反转显式或默认法线。每个 vertex 可用 color 指定 RGBA，省略时为白色；颜色通道乘以方块整体颜色及面向光照，alpha 参与顶点混合，GPU 在三角面内插值。triangle.texture 省略时只回退到方块级 texture。三角面不改变碰撞、选取或遮挡，mesh-only 方块应设置 visualBoxes: []。shape.variants 使用必填的 stateMask/stateValue 按 aux 选择变体，stateMask/stateValue 是 0..255 整数且 stateValue 不能设置掩码外的位。变体按 Y、X、Z 顺序旋转，再绕方块中心缩放（scale 各轴为 (0,4]，省略为 1），最后平移（translation 各轴为 -1..1，省略为 0）；变换可使局部几何超出 0..1。匹配项按 stateMask 置位数量最多优先，同等数量按声明顺序选择首项。面级遮挡与完整不透明渲染判定使用当前 aux 变换后的 occlusionBoxes。上下文 solid blocking、顶底支撑与整格遮挡使用当前 aux 的变换后盒子并集，覆盖判定限定为当前单位方块。全局静态 mSolid/mLightBlock、BlockType 属性与依赖静态 solidity 的 AO 路径仍由基础 shape 派生。未匹配时使用基础 shape。每个盒子是方块局部坐标中的轴对齐盒，坐标须在 0..1 且 min 每轴严格小于 max。客户端与服务端必须运行兼容版本的模组引擎并加载一致定义。 placement 可按输入 aux、点击面、yaw4、轴向和点击高度确定性组合放置数据。base=input 保留自定义方块物品 aux 的低 8 位，最终 aux 由碰撞预检、门禁后的重新预检与实际写入共用，多个碰撞盒间的空隙保持可用。 loot 可声明内联掉落或加权掉落表及 Silk Touch 掉落。ticks 启用原版随机刻或放置后计划刻，并通过 block.tick 异步通知。",
     returns: "Promise<RegistryResult>",
     thread: "内容注册线程 -> Node",
     async: "异步 · server 注册，client/server 需兼容引擎 · 部分接入",
     errors:
       "客户端调用注册 API 返回 SERVER_ONLY_API。声明不符合模组命名空间或基础定义格式无效返回 REGISTRY_MOD_NAMESPACE 或 REGISTRY_INVALID_DEFINITION，方块级 textures 或最终 visualBoxes 中 Box.textures 映射无效时返回 BLOCK_TEXTURES_INVALID，shape/Box/triangle 结构、顶点数量或 position/uv/color/normal 结构或数值无效时返回 BLOCK_SHAPE_INVALID；triangle.texture 无效时返回 BLOCK_TEXTURES_INVALID，材质、声音预设/自定义声音冲突、创造分类、光照/摩擦/重力/渲染层属性、thickness、seasonTinted 与 renderLayer 组合、textureIsotropic、canBuildOver、waterBlocking、pathable、waterSpreadDropsResources、flammability、comparatorSignal、directSignal、experienceDrop、silkTouchable、supportsEternalFire、pistonMovable、redstoneAttachable、obstructsChests、canSlide 或 mapColor/tintColor 结构、字段或通道无效时返回 BLOCK_PROPERTIES_INVALID；brightnessGamma 非有限、负数或转 float 后溢出时也返回 BLOCK_PROPERTIES_INVALID。碰撞、选取或遮挡列表里的 Box.textures 会被忽略。mapColor 通道必须是有限 0..1 数值。sound 的四个非空事件 ID 必须已经在模组声音定义中声明，volume 为有限数值且大于等于 0，pitch 为有限数值且大于 0。冻结后返回 REGISTRY_FROZEN，重复 ID 返回 REGISTRY_ID_CONFLICT。纹理由 terrain atlas 解析，注册必须早于内容表冻结。 placement 规则未知字段、mask 越界、值写出 mask 或组合超出 0..255 时返回 BLOCK_PLACEMENT_INVALID。 loot 结构无效返回 BLOCK_LOOT_INVALID，所有物品物化后无法解析掉落资源 ID 返回 BLOCK_LOOT_ITEM_NOT_FOUND。ticks 格式或范围无效返回 BLOCK_TICKS_INVALID。",
     example:
-      '// 在模组注册阶段运行，清单需声明 registry.block。\nconst chair = await Game.registry.registerBlock({\n  id: "example:chair",\n  name: "木椅",\n  texture: "example_chair_side",\n  textures: { up: "example_chair_seat", down: "example_chair_bottom", north: "example_chair_back", south: "example_chair_front" },\n  hardness: 1,\n  explosionResistance: 3,\n  material: "wood",\n  lightEmission: 0,\n  lightBlock: 3,\n  friction: 0.8,\n  renderLayer: 6,\n  brightnessGamma: 0.8,\n  gravity: 1,\n  thickness: 0.05,\n  canBuildOver: false,\n  redstoneAttachable: false,\n  obstructsChests: false,\n  waterBlocking: true,\n  pathable: false,\n  waterSpreadDropsResources: true,\n  flammability: { spreadOdds: 5, burnOdds: 20 },\n  comparatorSignal: 0,\n  directSignal: { down: 0, up: 0, north: 0, south: 0, west: 15, east: 15 }, placement: { base: "input", orientation: { kind: "clickedFace", mask: 3, values: { down: 0, up: 1, north: 2, south: 3, west: 0, east: 1 } } },\n  experienceDrop: 12, loot: { drops: [{ item: "example:chair_drop", count: 1, aux: "block", chance: 1, fortune: { extraPerLevel: 1, maxExtra: 3 } }], silkDrop: { item: "example:chair", aux: "block" } },\n  silkTouchable: true,\n  supportsEternalFire: false,\n  pistonMovable: true,\n  canSlide: false,\n  seasonTinted: true,\n  textureIsotropic: { up: true, down: true, north: false, south: false, west: true, east: true },\n  // 这些完整事件 ID 必须已在模组声音定义中声明。\n  sound: {\n    stepSound: "example.chair.step",\n    jumpSound: "example.chair.jump",\n    breakSound: "example.chair.break",\n    placeSound: "example.chair.place",\n    volume: 0.8,\n    pitch: 1.1\n  },\n  creativeCategory: "buildingBlocks",\n  mapColor: { r: 0.38, g: 0.22, b: 0.12 },\n  tintColor: { r: 0.9, g: 0.95, b: 1, a: 1 },\n  shape: {\n    boxes: [\n      { min: { x: 0.1, y: 0, z: 0.1 }, max: { x: 0.2, y: 0.7, z: 0.2 }, textures: { east: "example_chair_leg" } },\n      { min: { x: 0.8, y: 0, z: 0.1 }, max: { x: 0.9, y: 0.7, z: 0.2 } },\n      { min: { x: 0.1, y: 0, z: 0.8 }, max: { x: 0.2, y: 0.7, z: 0.9 } },\n      { min: { x: 0.8, y: 0, z: 0.8 }, max: { x: 0.9, y: 0.7, z: 0.9 } },\n      { min: { x: 0.1, y: 0.65, z: 0.1 }, max: { x: 0.9, y: 0.8, z: 0.9 }, textures: { up: "example_chair_seat_top" } },\n      { min: { x: 0.1, y: 0.8, z: 0.75 }, max: { x: 0.9, y: 1, z: 0.9 } }\n    ],\n    selectionBoxes: [\n      { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }\n    ],\n    occlusionBoxes: [],\n    triangles: [{ vertices: [{ position: { x: 0.2, y: 0.8, z: 0.76 }, uv: { x: 0, y: 0 }, normal: { x: 0, y: 0, z: 1 } }, { position: { x: 0.8, y: 0.8, z: 0.76 }, uv: { x: 1, y: 0 }, normal: { x: 0.2, y: 0, z: 0.98 } }, { position: { x: 0.5, y: 1, z: 0.76 }, uv: { x: 0.5, y: 1 }, normal: { x: 0, y: 0.2, z: 0.98 }, color: { r: 1, g: 0.5, b: 0.25 } }], texture: "example_chair_back_mesh", doubleSided: true }]\n  }\n});\nconsole.log(chair.id, chair.definition);',
+      '// 在模组注册阶段运行，清单需声明 registry.block。\nconst chair = await Game.registry.registerBlock({\n  id: "example:chair",\n  name: "木椅",\n  texture: "example_chair_side",\n  textures: { up: "example_chair_seat", down: "example_chair_bottom", north: "example_chair_back", south: "example_chair_front" },\n  hardness: 1,\n  explosionResistance: 3,\n  material: "wood",\n  lightEmission: 0,\n  lightBlock: 3,\n  friction: 0.8,\n  renderLayer: 6,\n  brightnessGamma: 0.8,\n  gravity: 1,\n  thickness: 0.05,\n  canBuildOver: false,\n  redstoneAttachable: false,\n  redstoneConsumer: true,\n  obstructsChests: false,\n  waterBlocking: true,\n  pathable: false,\n  waterSpreadDropsResources: true,\n  flammability: { spreadOdds: 5, burnOdds: 20 },\n  comparatorSignal: 0,\n  directSignal: { down: 0, up: 0, north: 0, south: 0, west: 15, east: 15 }, placement: { base: "input", orientation: { kind: "clickedFace", mask: 3, values: { down: 0, up: 1, north: 2, south: 3, west: 0, east: 1 } } },\n  experienceDrop: 12, loot: { drops: [{ item: "example:chair_drop", count: 1, aux: "block", chance: 1, fortune: { extraPerLevel: 1, maxExtra: 3 } }], silkDrop: { item: "example:chair", aux: "block" } },\n  silkTouchable: true,\n  supportsEternalFire: false,\n  pistonMovable: true,\n  canSlide: false,\n  seasonTinted: true,\n  textureIsotropic: { up: true, down: true, north: false, south: false, west: true, east: true },\n  // 这些完整事件 ID 必须已在模组声音定义中声明。\n  sound: {\n    stepSound: "example.chair.step",\n    jumpSound: "example.chair.jump",\n    breakSound: "example.chair.break",\n    placeSound: "example.chair.place",\n    volume: 0.8,\n    pitch: 1.1\n  },\n  creativeCategory: "buildingBlocks",\n  mapColor: { r: 0.38, g: 0.22, b: 0.12 },\n  tintColor: { r: 0.9, g: 0.95, b: 1, a: 1 },\n  shape: {\n    boxes: [\n      { min: { x: 0.1, y: 0, z: 0.1 }, max: { x: 0.2, y: 0.7, z: 0.2 }, textures: { east: "example_chair_leg" } },\n      { min: { x: 0.8, y: 0, z: 0.1 }, max: { x: 0.9, y: 0.7, z: 0.2 } },\n      { min: { x: 0.1, y: 0, z: 0.8 }, max: { x: 0.2, y: 0.7, z: 0.9 } },\n      { min: { x: 0.8, y: 0, z: 0.8 }, max: { x: 0.9, y: 0.7, z: 0.9 } },\n      { min: { x: 0.1, y: 0.65, z: 0.1 }, max: { x: 0.9, y: 0.8, z: 0.9 }, textures: { up: "example_chair_seat_top" } },\n      { min: { x: 0.1, y: 0.8, z: 0.75 }, max: { x: 0.9, y: 1, z: 0.9 } }\n    ],\n    selectionBoxes: [\n      { min: { x: 0, y: 0, z: 0 }, max: { x: 1, y: 1, z: 1 } }\n    ],\n    occlusionBoxes: [],\n    triangles: [{ vertices: [{ position: { x: 0.2, y: 0.8, z: 0.76 }, uv: { x: 0, y: 0 }, normal: { x: 0, y: 0, z: 1 } }, { position: { x: 0.8, y: 0.8, z: 0.76 }, uv: { x: 1, y: 0 }, normal: { x: 0.2, y: 0, z: 0.98 } }, { position: { x: 0.5, y: 1, z: 0.76 }, uv: { x: 0.5, y: 1 }, normal: { x: 0, y: 0.2, z: 0.98 }, color: { r: 1, g: 0.5, b: 0.25 } }], texture: "example_chair_back_mesh", doubleSided: true }]\n  }\n});\nconsole.log(chair.id, chair.definition);',
   },
   {
     id: "Game.registry.registerItem",
@@ -5990,14 +5996,14 @@ id: "mcpe.Entity.get",
     signature:
       "Game.registry.registerItem(definition: ItemRegistryDefinition): Promise<RegistryResult>",
     description:
-      "在服务端注册自定义原生数据物品。id 必须使用当前模组命名空间。资源初始化阶段会创建动态 Item 对象。food 会创建原生 FoodItemComponent，seed 会创建原生 SeedItemComponent。registerItem 阶段只校验 seed 的字段结构，crop_result/plant_at 方块引用在物品物化阶段解析；缺失引用会返回 ITEM_COMPONENT_INVALID_DEFINITION 并导致该批物品物化失败。food 未显式指定 useAnimation/useDuration 时默认 eat/32 tick，显式值会覆盖默认值。handEquipped、stackedByData、category、useAnimation 和 useDuration 可设置原生 Item 属性。tool 与 armor 均已接入 Item 原生行为，armor 使用 ItemArmorDefinition 并参与装备槽校验、伤害吸收、附魔值与耐久。`armor.texture` 覆盖 Humanoid helmet/chestplate/boots 层，`leggingsTexture` 覆盖 leggings 层且默认继承通用 texture；路径来自活动 InUserPackage，最长 512 字符且拒绝 NUL、.. 和反斜杠。资源缺失时按 TextureGroup 默认回退。没有层纹理时不绘制护甲层。非 Humanoid renderer 的护甲显示仍受对应 renderer 支持范围限制。projectile 支持 snowball、egg 与 experienceBottle，在玩家使用或发射器激活时生成原生投射物并沿用原版轨迹和命中行为。tool 的六个可选字段为 attackDamage（0..2147483647 整数，默认 0）、defaultDestroySpeed（有限正 float，默认 1）、destroySpeeds（小写命名空间方块 ID 到有限正 float 的覆盖表，默认空）、harvestBlocks（不重复的小写命名空间方块 ID 数组，默认空）、attackDurabilityCost/miningDurabilityCost（0..32767 整数，默认均为 2）。实际挖掘速度乘原版效率附魔系数，溢出饱和到 float 最大值。tool 不自动设置 handEquipped、enchantSlots、enchantValue、maxDamage 或 maxStackSize；空 tool 保留基础 Item 默认行为。fuel 可使用整数燃烧 tick 数或 { burnTicks, aux? }，burnTicks 范围为 1..32767；aux 省略或为 -1 时匹配任意 aux，指定 0..32767 时仅匹配对应 aux。熔炉与燃料槽校验优先使用匹配的自定义燃料，未匹配时回退原版燃料表。客户端与服务端必须运行兼容版本的模组引擎，并加载匹配模组及一致定义。",
+      "在服务端注册自定义原生数据物品。id 必须使用当前模组命名空间。资源初始化阶段会创建动态 Item 对象。food 会创建原生 FoodItemComponent，seed 会创建原生 SeedItemComponent。registerItem 阶段只校验 seed 的字段结构，crop_result/plant_at 方块引用在物品物化阶段解析；缺失引用会返回 ITEM_COMPONENT_INVALID_DEFINITION 并导致该批物品物化失败。food 未显式指定 useAnimation/useDuration 时默认 eat/32 tick，显式值会覆盖默认值。handEquipped、stackedByData、category、useAnimation 和 useDuration 可设置原生 Item 属性。tool 与 armor 均已接入 Item 原生行为，armor 使用 ItemArmorDefinition 并参与装备槽校验、伤害吸收、附魔值与耐久。`armor.texture` 覆盖 Humanoid helmet/chestplate/boots 层，`leggingsTexture` 覆盖 leggings 层且默认继承通用 texture；路径来自活动 InUserPackage，最长 512 字符且拒绝 NUL、.. 和反斜杠。资源缺失时按 TextureGroup 默认回退。没有层纹理时不绘制护甲层。非 Humanoid renderer 的护甲显示仍受对应 renderer 支持范围限制。projectile 支持 snowball、egg 与 experienceBottle，在玩家使用或发射器激活时生成原生投射物并沿用原版轨迹和命中行为。tool 的可选字段包括 attackDamage（0..2147483647 整数，默认 0）、defaultDestroySpeed（有限正 float，默认 1）、destroySpeeds（小写命名空间方块 ID 到有限正 float 的覆盖表，默认空）、harvestBlocks（不重复的小写命名空间方块 ID 数组，默认空）、attackDurabilityCost/miningDurabilityCost（0..32767 整数，默认均为 2）。activeUntilAux 可设 0..32767 的独占 aux 上界，每次原生攻击、挖掘与特殊采集读取具体物品堆的当前 aux。耗尽时使用 depletedAttackDamage（默认 0）和 depletedDestroySpeed（默认 1），并关闭特殊采集权限，充电后立即恢复。实际挖掘速度乘原版效率附魔系数，溢出饱和到 float 最大值。tool 不自动设置 handEquipped、enchantSlots、enchantValue、maxDamage 或 maxStackSize；空 tool 保留基础 Item 默认行为。fuel 可使用整数燃烧 tick 数或 { burnTicks, aux? }，burnTicks 范围为 1..32767；aux 省略或为 -1 时匹配任意 aux，指定 0..32767 时仅匹配对应 aux。熔炉与燃料槽校验优先使用匹配的自定义燃料，未匹配时回退原版燃料表。客户端与服务端必须运行兼容版本的模组引擎，并加载匹配模组及一致定义。",
     returns: "Promise<RegistryResult>",
     thread: "内容注册线程 -> Node",
     async: "异步 · server 注册，client/server 需兼容引擎 · 部分接入",
     errors:
       "客户端调用注册 API 返回 SERVER_ONLY_API。需要 registry.item，声明不符合模组命名空间或基础定义格式无效返回 REGISTRY_MOD_NAMESPACE 或 REGISTRY_INVALID_DEFINITION，food/seed 结构字段无效返回 ITEM_COMPONENT_INVALID_DEFINITION，fuel 不是整数燃烧时长、burnTicks 不在 1..32767，或 aux 不在 -1..32767 时返回 REGISTRY_INVALID_DEFINITION。seed 的 crop_result/plant_at 只在物品物化阶段解析，缺失方块引用会以 ITEM_COMPONENT_INVALID_DEFINITION 使该批物品物化失败。冻结后返回 REGISTRY_FROZEN，重复 ID 返回 REGISTRY_ID_CONFLICT。maxStackSize 范围 1..255，maxDamage 范围 0..32767。aux=-1 或省略表示任意 aux，指定 0..32767 时按 aux 精确匹配。icon 优先匹配 atlas.items tile，未命中后包含斜杠、反斜杠或点号时作为 InUserPackage 纹理路径；活动资源包资源清单解析失败时显示 error 图标。动态纹理缓存随资源包 generation 刷新，首次使用时同步加载。 tool 未知字段、无效类型/范围/ID 或重复 harvestBlocks 返回 ITEM_INVALID_TOOL；armor 字段与范围错误返回 ITEM_INVALID_ARMOR；projectile 类型或字段错误，或与 food 同时定义时返回 ITEM_INVALID_PROJECTILE；工具引用的方块在物品物化时解析，缺失返回 ITEM_TOOL_BLOCK_NOT_FOUND 并中止开世界。",
     example:
-      "const snack = await Game.registry.registerItem({\n  id: \"example:berry\",\n  name: \"浆果\",\n  maxStackSize: 16, handEquipped: false, stackedByData: false, useAnimation: 'eat', useDuration: 32, category: 'miscellaneous',\n  fuel: { burnTicks: 200, aux: -1 },\n  icon: \"example_berry\",\n  food: { nutrition: 4, saturation_modifier: \"normal\", is_meat: false, effects: [{ name: \"speed\", duration: 5, amplifier: 0, chance: 1 }] }\n});\nconst seeds = await Game.registry.registerItem({\n  id: \"example:wheat_seeds\",\n  name: \"麦种\",\n  icon: \"example_wheat_seeds\",\n  seed: { crop_result: \"wheat\", plant_at: \"farmland\" }\n});\nconst charcoal = await Game.registry.registerItem({ id: \"example:charcoal\", name: \"自定义煤\", fuel: 1600 });\nconsole.log(snack.id, seeds.id, charcoal.id);\n// 注册具有实际原生攻击、挖掘与耐久行为的多用途镐。\nconst pickaxe = await Game.registry.registerItem({\n  id: \"example:multi_pickaxe\", name: \"多用途镐\",\n  maxStackSize: 1, maxDamage: 800, handEquipped: true, category: \"tools\",\n  enchantSlots: [\"pickaxe\"], enchantValue: 14,\n  tool: {\n    attackDamage: 6, defaultDestroySpeed: 1,\n    destroySpeeds: { \"minecraft:stone\": 8 },\n    harvestBlocks: [\"minecraft:stone\"],\n    attackDurabilityCost: 2, miningDurabilityCost: 1\n  }\n});\nconst helmet = await Game.registry.registerItem({\n  id: \"example:bronze_helmet\", name: \"青铜头盔\", maxStackSize: 1,\n  maxDamage: 220, enchantSlots: [\"helmet\"],\n  armor: { slot: \"helmet\", defense: 2, enchantValue: 12, texture: \"textures/models/armor/bronze_layer_1.png\" }\n});\nconst leggings = await Game.registry.registerItem({\n  id: \"example:bronze_leggings\", name: \"青铜护腿\", maxStackSize: 1,\n  maxDamage: 240, enchantSlots: [\"leggings\"],\n  armor: { slot: \"leggings\", defense: 4, leggingsTexture: \"textures/models/armor/bronze_layer_2.png\" }\n});\nconsole.log(helmet.id, helmet.definition, leggings.id, leggings.definition);",
+      "const snack = await Game.registry.registerItem({\n  id: \"example:berry\",\n  name: \"浆果\",\n  maxStackSize: 16, handEquipped: false, stackedByData: false, useAnimation: 'eat', useDuration: 32, category: 'miscellaneous',\n  fuel: { burnTicks: 200, aux: -1 },\n  icon: \"example_berry\",\n  food: { nutrition: 4, saturation_modifier: \"normal\", is_meat: false, effects: [{ name: \"speed\", duration: 5, amplifier: 0, chance: 1 }] }\n});\nconst seeds = await Game.registry.registerItem({\n  id: \"example:wheat_seeds\",\n  name: \"麦种\",\n  icon: \"example_wheat_seeds\",\n  seed: { crop_result: \"wheat\", plant_at: \"farmland\" }\n});\nconst charcoal = await Game.registry.registerItem({ id: \"example:charcoal\", name: \"自定义煤\", fuel: 1600 });\nconsole.log(snack.id, seeds.id, charcoal.id);\n// 注册具有实际原生攻击、挖掘与耐久行为的多用途镐。\nconst pickaxe = await Game.registry.registerItem({\n  id: \"example:multi_pickaxe\", name: \"多用途镐\",\n  maxStackSize: 1, maxDamage: 800, handEquipped: true, category: \"tools\",\n  enchantSlots: [\"pickaxe\"], enchantValue: 14,\n  tool: {\n    attackDamage: 6, defaultDestroySpeed: 1,\n    destroySpeeds: { \"minecraft:stone\": 8 },\n    harvestBlocks: [\"minecraft:stone\"],\n    attackDurabilityCost: 2, miningDurabilityCost: 1,\n    activeUntilAux: 800, depletedAttackDamage: 0, depletedDestroySpeed: 1\n  }\n});\nconst helmet = await Game.registry.registerItem({\n  id: \"example:bronze_helmet\", name: \"青铜头盔\", maxStackSize: 1,\n  maxDamage: 220, enchantSlots: [\"helmet\"],\n  armor: { slot: \"helmet\", defense: 2, enchantValue: 12, texture: \"textures/models/armor/bronze_layer_1.png\" }\n});\nconst leggings = await Game.registry.registerItem({\n  id: \"example:bronze_leggings\", name: \"青铜护腿\", maxStackSize: 1,\n  maxDamage: 240, enchantSlots: [\"leggings\"],\n  armor: { slot: \"leggings\", defense: 4, leggingsTexture: \"textures/models/armor/bronze_layer_2.png\" }\n});\nconsole.log(helmet.id, helmet.definition, leggings.id, leggings.definition);",
   },
   {
     id: "Game.registry.registerEntity",
@@ -6959,6 +6965,68 @@ id: "mcpe.Entity.get",
       "未声明 native.call 时返回 PERMISSION_NOT_DECLARED。宿主关闭中返回 ENGINE_STOPPING，启动信息尚未捕获时返回 NATIVE_BUILD_INFO_UNAVAILABLE。",
     example:
       "const info = await Native.game.getBuildInfo();\nconsole.log(info.gameVersion, info.androidAbi);",
+  },
+  {
+    id: "Render.publishScene",
+    category: "render",
+    side: "server",
+    status: "implemented",
+    signature: "Render.publishScene(dimensionId, sceneId, patch, options?): Promise<VisualSceneReceipt>",
+    description: "在权威世界发布当前模组的持久视觉场景。权限为 render.submit，无客户端表面的专用服务端也可调用。服务端保存完整对象状态，正常更新发送增量，晚加入者收到完整快照。仅向协商 PublishedVisualScenes 能力的客户端发送，按世界会话与 scene 修订号拒绝旧状态。实体锚点可先于 AddEntity 到达，客户端等待真实实体后绑定。房主前端通过原生 loopback 或本地队列显示一次，客户端无需启动权威玩法。",
+    returns: "Promise<VisualSceneReceipt>",
+    thread: "Node → 权威游戏线程 → 兼容客户端复制队列 → 世界绘制",
+    async: "异步 · server · render.submit",
+    errors: "客户端调用返回 SERVER_ONLY_API。错误维度为 DIMENSION_NOT_FOUND，实体不存在或不属本模组为 VISUAL_SCENE_ENTITY_NOT_FOUND/OWNER_MISMATCH。before 取消与过期保留旧场景。",
+    example: 'await Render.publishScene("overworld", "machine.status", {objects: [\n  {id: "label", position: {x: 8.5, y: 66, z: 8.5}, text: "加工中", color: [0.4, 1, 0.5, 1]}\n]});'
+  },
+  {
+    id: "Render.removePublishedScene",
+    category: "render",
+    side: "server",
+    status: "implemented",
+    signature: "Render.removePublishedScene(sceneId, options?): Promise<VisualSceneRemovalReceipt>",
+    description: "从权威世界撤回当前模组发布的场景，并向兼容客户端同步删除。保留删除修订号，迟到旧状态无法重新显示。",
+    returns: "Promise<VisualSceneRemovalReceipt>",
+    thread: "Node → 权威游戏线程 → 兼容客户端",
+    async: "异步 · server · render.submit",
+    errors: "客户端调用返回 SERVER_ONLY_API。未知 scene 返回 removed:false。",
+    example: 'const result = await Render.removePublishedScene("machine.status");\nconsole.log(result.removed);'
+  },
+  {
+    id: "Render.updateScene",
+    category: "render",
+    side: "client",
+    status: "implemented",
+    signature: "Render.updateScene(dimensionId, sceneId, patch, options?): Promise<VisualSceneReceipt>",
+    description: "更新当前模组与世界世代内的持久世界视觉。patch.objects 按稳定 id 完整 upsert，remove 删除，clear 先清空。对象支持 position、角度 rotation、正 scale、本地 boxes 与六面 faces/归一化 uv、原生 item 模型和深度测试 text。texture 来自活动资源包。entityId 锚定真实实体，position 改作相对偏移，hideEntityModel 仅允许同模组实体并保留真实碰撞与攻击。interpolateMs 控制位置、转角与缩放更新插值。所有对象和纹理通过后才提交本批。sceneId 允许 ASCII 字母数字及 _ . : / -，最长 128 字符。mcpe.render.updateScene 使用同一契约。",
+    returns: "Promise<{ sceneId: string, revision: number, objectCount: number }>",
+    thread: "Node → 游戏线程 → 世界绘制",
+    async: "异步 · client · render.submit",
+    params: [
+      { name: "dimensionId", description: "绘制对象的维度。", type: "DimensionId" },
+      { name: "sceneId", description: "当前模组内的稳定场景 ID。", type: "string" },
+      { name: "patch", description: "clear、objects 和 remove 批量更新。", type: "VisualScenePatch" },
+      { name: "options", description: "请求选项。", type: "RequestOptions", optional: true }
+    ],
+    errors: "无客户端表面返回 CLIENT_ONLY_API。无效 patch 或对象返回 VISUAL_SCENE_INVALID_PATCH/OBJECT。纹理不存在返回 RENDER_TEXTURE_NOT_FOUND，锚点失效返回 VISUAL_SCENE_ENTITY_NOT_FOUND。世界与宿主世代在实际执行前重验，世界退出清理对象。",
+    example: 'await Render.updateScene("overworld", "machine.labels", { objects: [\n  { id: "status", position: {x: 8.5, y: 66, z: 8.5}, text: "能量 80%", color: [0.3, 1, 0.5, 1] },\n  { id: "moving-item", position: {x: 8.5, y: 64.5, z: 8.5}, item: {id: "minecraft:iron_ingot"}, scale: 0.25, interpolateMs: 50 }\n] });'
+  },
+  {
+    id: "Render.removeScene",
+    category: "render",
+    side: "client",
+    status: "implemented",
+    signature: "Render.removeScene(sceneId, options?): Promise<VisualSceneRemovalReceipt>",
+    description: "移除当前模组拥有的持久视觉场景。mcpe.render.removeScene 使用同一契约。",
+    returns: "Promise<{ sceneId: string, removed: boolean }>",
+    thread: "Node → 游戏线程",
+    async: "异步 · client · render.submit",
+    params: [
+      { name: "sceneId", description: "要移除的场景 ID。", type: "string" },
+      { name: "options", description: "请求选项。", type: "RequestOptions", optional: true }
+    ],
+    errors: "无效场景 ID 返回 VISUAL_SCENE_INVALID_ID，已退出世界返回 VISUAL_SCENE_WORLD_EXPIRED。",
+    example: 'const { removed } = await Render.removeScene("machine.labels");\nconsole.log(removed);'
   },
   {
     id: "Render.submitWorld",
@@ -10289,7 +10357,7 @@ apiEntries.push(
     side: "client",
     status: "implemented",
     signature: "Game.ui.openScreen(definition: UiScreenDefinition): Promise<UiScreenReceipt>",
-    description: "构造游戏原生 screen 与触摸风格控件。definition.title 是非空标题，designWidth/designHeight 默认为 1000×600，controls 为最多 256 个稳定字符串 id 的 button、label、progress、image、scroll 或只读 item。container 可绑定本机玩家当前维度和整数坐标，原生容器菜单负责真实库存、距离、实例及网络会话校验，内容控件排列于库存区域下方。远程客户端须先通过服务端 openContainerAt 建立同位置原生容器会话。按钮和列表的业务动作经过异步 action.before 门禁，随后通知所属模组，原生输入线程继续运行。",
+    description: "构造游戏原生 screen 与触摸风格控件。mode 默认 screen，mode:'hud' 将 button/label/progress/image/item 叠加在游戏 HUD，其它区域继续游戏输入，菜单打开时隐藏。HUD 按钮 hold:true 在按下与松开时发 ui.screen.action.value true/false，失焦或取消也释放，文本/进度更新保留按压。脚本应在 ui.screen.closed 和 level.leave 清除按压状态。definition.title 是非空标题，designWidth/designHeight 默认为 1000×600。screen 模式还支持 scroll 与 container，原生容器菜单负责真实库存、距离、实例及网络会话校验。远程客户端须先通过服务端 openContainerAt 建立同位置原生容器会话。业务动作经过异步 action.before 门控，原生输入线程继续运行。",
     returns: "Promise<{ screenId: string, sessionId: string, revision: number }>",
     thread: "Node → 游戏界面所属线程 → Node",
     async: "异步 · client · ui.message",
@@ -10328,7 +10396,7 @@ apiEntries.push(
     side: "client",
     status: "implemented",
     signature: 'events.before("ui.screen.open.before" | "ui.screen.update.before" | "ui.screen.close.before" | "ui.screen.action.before", handler); events.on("ui.screen.action" | "ui.screen.closed", handler)',
-    description: "open/update/close 与按钮、列表 action 进入异步可取消门禁。操作提交或拒绝发送相应 .after。动作门禁结束后再次核对 screenId/sessionId/revision、当前控件可见可用、列表当前项目及 action。成功业务通知 ui.screen.action 和界面关闭通知 ui.screen.closed 只发送所属模组。原生库存 transfer 通过容器协议执行，action.value 中的 queued 只表示转移请求进入原生队列，使用容器快照观察最终库存。",
+    description: "open/update/close 与按钮、列表 action 进入异步可取消门控。操作提交或拒绝发送相应 .after。HUD hold 携带十进制字符串 holdSequence，只有最新原生序号及物理值可以提交，文字和进度更新不改变按压序号。按下仍要求控件可见可用，释放允许菜单遮挡或控件禁用。脚本用同一会话/控件的递增序号处理动作，并在 action.after 中无条件处理最新 value:false，以便其它模组取消释放时也停止输入。成功业务通知 ui.screen.action 和关闭通知 ui.screen.closed 只发送所属模组。原生库存 transfer 继续通过容器协议执行。",
     returns: "Subscription",
     thread: "游戏界面线程 → Node 门禁 → 游戏界面线程 → Node",
     async: "同步订阅 · 异步门禁与通知",
@@ -10336,16 +10404,68 @@ apiEntries.push(
     example: 'events.before("ui.screen.action.before", event => {\n  if (event.data.action === "restricted") event.cancel("当前动作不可用");\n});\nevents.after("ui.screen.action.after", event => {\n  console.log(event.data.controlId, event.data.accepted, event.data.reason);\n});\nevents.on("ui.screen.action", event => {\n  console.log(event.screenId, event.sessionId, event.revision, event.controlId, event.action, event.value);\n});\nevents.on("ui.screen.closed", event => {\n  console.log(event.screenId, event.reason);\n});'
   },
   {
+    id: "events.render.publishedScene",
+    category: "events",
+    side: "server",
+    status: "implemented",
+    signature: 'events.before("render.scene.publish.before" | "render.scene.unpublish.before", handler); events.after("render.scene.publish.after" | "render.scene.unpublish.after", handler)',
+    description: "before.data 提供 sourceModId、worldId、sceneId、publish 的 dimensionId、requested、executedOn:'server' 和 authoritative:true。after.data 增加 accepted、result 与 reason。客户端本地 updateScene/removeScene 使用独立的 render.scene.update/remove 事件。",
+    returns: "Subscription",
+    thread: "权威游戏线程 → Node 门控 → 权威游戏线程",
+    async: "同步订阅 · 异步门控与通知",
+    errors: "取消、超时与世代过期使用 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT、EVENT_GATE_STALE。",
+    example: 'events.before("render.scene.publish.before", event => {\n  console.log(event.data.sceneId, event.data.dimensionId);\n});\nevents.after("render.scene.publish.after", event => {\n  console.log(event.data.accepted, event.data.result);\n});'
+  },
+  {
+    id: "events.render.scene",
+    category: "events",
+    side: "client",
+    status: "implemented",
+    signature: 'events.before("render.scene.update.before" | "render.scene.remove.before", handler); events.after("render.scene.update.after" | "render.scene.remove.after", handler)',
+    description: "持久视觉更新与删除共享原生异步门控。before.data 提供 sourceModId、worldId、sceneId、update 的 dimensionId、requested、executedOn:'client' 和 authoritative:false。after.data 增加 accepted、result 与失败 reason。所有对象、纹理和锚点预检后提交，拒绝时保留当前场景。",
+    returns: "Subscription",
+    thread: "游戏线程 → Node 门控 → 游戏线程 → Node",
+    async: "同步订阅 · 异步门控与通知",
+    errors: "取消、超时和世代过期使用 EVENT_GATE_CANCELED、EVENT_GATE_TIMEOUT、EVENT_GATE_STALE。",
+    example: 'events.before("render.scene.update.before", event => {\n  console.log(event.data.sceneId, event.data.dimensionId);\n});\nevents.after("render.scene.update.after", event => {\n  console.log(event.data.accepted, event.data.result, event.data.reason);\n});'
+  },
+  {
+    id: "ui.screen.hud",
+    category: "ui",
+    side: "client",
+    status: "implemented",
+    signature: 'Game.ui.openScreen({mode:"hud", title, controls}); events.on("ui.screen.action", handler)',
+    description: "使用原生 HUD 按钮持续输入。hold:true 在按下发送 value:true，在松开、取消或失焦时发送 value:false。文字与进度补丁保留按压。每个 hold 控件都有递增的十进制字符串 holdSequence，脚本按序处理已允许动作，并从 action.after 处理最新的 false 释放以覆盖被其它模组取消的释放。界面关闭和世界退出清除输入。HUD 没有库存绑定与滚动列表，其余区域保留正常游戏输入。",
+    returns: "Promise<UiScreenReceipt>",
+    thread: "原生 HUD 输入 → 游戏线程动作门控 → Node",
+    async: "异步 · client · ui.message",
+    errors: "hold 用于普通 screen 返回 UI_HOLD_REQUIRES_HUD，HUD 滚动列表返回 UI_HUD_SCROLL_UNSUPPORTED。",
+    example: 'let thrust = false, sequence = 0n;\nconst hud = await Game.ui.openScreen({mode: "hud", title: "飞行", controls: [\n  {id: "thrust", type: "button", x: 800, y: 340, width: 170, height: 90, text: "按住飞行", action: "thrust", hold: true}\n]});\nfunction input(payload: {screenId?: string; sessionId?: string; controlId?: string; holdSequence?: string; value?: unknown}) {\n  if (payload.screenId !== hud.screenId || payload.sessionId !== hud.sessionId || payload.controlId !== "thrust" || !payload.holdSequence) return;\n  const next = BigInt(payload.holdSequence);\n  if (next <= sequence) return;\n  sequence = next; thrust = payload.value === true;\n}\nevents.on("ui.screen.action", input);\nevents.after("ui.screen.action.after", event => {if (event.data.value === false) input(event.data);});\nevents.on("ui.screen.closed", event => {if (event.screenId === hud.screenId) thrust = false;});\nevents.on("level.leave", () => {thrust = false;});'
+  },
+  {
+    id: "registry.entity.scriptControlled",
+    category: "registry",
+    side: "server",
+    status: "implemented",
+    signature: "Game.registry.registerEntity({id, data:{base, scriptControlled:true, collision:{width,height}, persistent:true}})",
+    description: "脚本控制实体保留真实原生身份、碰撞、生命与攻击。scriptControlled 绕过派生物种 normalTick 和 aiStep 的自主行为，服务端按当前 motion 执行一次碰撞移动，客户端沿网络插值。collision 为有限正 float 宽高，元数据同步尺寸，NBT 恢复脚本控制和碰撞。可通过 Render.updateScene 的 entityId 锚定外观，hideEntityModel 只覆盖同模组基础模型。纯视觉效果可以直接使用 scene，无需创建碰撞实体。",
+    returns: "Promise<RegistryResult>",
+    thread: "内容注册 → 权威实体生成与 tick",
+    async: "异步 · server · registry.entity",
+    errors: "非法尺寸、非布尔 scriptControlled 或无效原生基础类型返回 ENTITY_INVALID_DEFINITION。",
+    example: 'events.on("engine.init", async () => {\n  await Game.registry.registerEntity({id: "example:bee", data: {\n    base: "minecraft:bat", scriptControlled: true, collision: {width: 0.3, height: 0.3}, persistent: true, maxHealth: 8\n  }});\n});'
+  },
+  {
     id: "Game.blockEntity.transaction",
     category: "game",
     side: "server",
     status: "implemented",
-    signature: "Game.blockEntity.transaction(worldId: WorldId, changes: readonly BlockEntityTransactionChange[], options?: BlockEntityTransactionOptions): Promise<readonly BlockEntitySnapshot[]>",
-    description: "在权威世界比较并提交一批方块实体槽位和自定义状态。changes 每项显式指定 dimensionId、position 与 expected，expected 包含原样回传的 blockEntityId、chunkInstanceId、type、完整旧 slots，以及写状态时的旧 customState。containerSlots/customState 是新值。可选 options.players 同批替换玩家逻辑槽，expected 带 selectedSlot、完整旧 item 和可选 instanceId。options.blocks 同批替换普通方块，expected 和 block 使用 id/aux，拒绝包含方块实体的源或目标。有 players/blocks 时 changes 可以为空。所有预期值在单次可取消门禁前后比较，完整写入后再发原生通知。",
-    returns: "Promise<readonly BlockEntitySnapshot[]>，顺序与 changes 一致",
+    signature: "Game.blockEntity.transaction(worldId: WorldId, changes: readonly BlockEntityTransactionChange[], options?: BlockEntityTransactionOptions): Promise<readonly BlockEntitySnapshot[] | BlockEntityTransactionResult>",
+    description: "在权威世界比较并提交方块实体槽位、自定义状态和 effects。changes.expected 原样回传 blockEntityId、chunkInstanceId、type、完整 slots，写状态时包含旧 customState。options.players 以 container: inventory 或 armor 同批更新背包与护甲，expected.item 包含完整 NBT，inventory 还需 selectedSlot。options.entities 使用必填 expected.entityInstanceId，显式旧值保持精确比较。运动实体可用 motion 对门禁结束时的最新原生速度执行 set/add、水平归一及轴向钳制，when 检查执行条件。within 在门禁前后复核来源范围，允许范围内的自然移动；position 传送可用它替代精确旧位置。igniteTicks 在最新状态上点燃，避免自然倒计时冲突。条件失败整批不扣电。旧 velocity、fireTicks 仍要求对应 expected 值，可删除非玩家实体。options.playerGuards 只读校验真实玩家 entityInstanceId、containerGeneration 与维度，containerPosition 还要求当前原生方块实体菜单的位置和内部会话有效，within 校验最新玩家距离；原生连接身份进入前后门禁 proof。options.spawns 支持原生及 namespaced 实体工厂，options.drops 生成真实掉落物。options.blocks 显式 destroyBlockEntity:true 与 expectedBlockEntity 完整身份、库存、customState 可销毁源方块实体。目标须为无方块实体方块。options.explosions 在核心值提交后执行原生 Explosion。门禁前后重复全量旧态校验，实体先构造并预留所有权，失败时不扣料，全部值可见后才运行原生通知。changes 可为空。",
+    returns: "省略 returnEffects 返回与 changes 同序的 BlockEntitySnapshot[]。returnEffects:true 返回 {blockEntities, effects:{spawns,drops,explosions}}，生成回执含 entityId 与 entityInstanceId。",
     thread: "Node → 权威游戏线程 → 单次异步门禁 → 权威游戏线程 → Node",
     async: "异步 · server · world.write",
-    errors: "需要 world.write。实例、区块实例、类型、完整旧库存或指定旧状态变化为 BLOCK_ENTITY_TRANSACTION_CONFLICT。重复实体目标或物理槽位拒绝。源区块未加载/只读、物品或 typed NBT 未恢复时拒绝。门禁取消、超时或世代过期以 EVENT_GATE_* 拒绝。",
+    errors: "需要 world.write。实例、区块、完整库存或指定旧状态变化拒绝整批，使用 BLOCK_ENTITY_TRANSACTION_CONFLICT、ENTITY_STATE_CHANGED、AUTOMATION_STATE_CHANGED 等错误。掉落物删除必须校验 expected.item。重复实体目标或物理槽位、未加载/只读区块、未恢复 NBT、错误护甲槽、实体构造失败及原生生成策略拒绝均在扣料前失败。门禁取消、超时或世代过期以 EVENT_GATE_* 拒绝。",
     example: 'const connection = await Runtime.connection();\nconst worldId = connection.worldId;\nif (!worldId) throw new Error("WORLD_NOT_CONNECTED");\nconst position = { x: 8, y: 64, z: 8 };\nconst old = await Game.blockEntity.get(worldId, "overworld", position);\nconst result = await Game.blockEntity.transaction(worldId, [{\n  dimensionId: "overworld", position,\n  expected: { blockEntityId: old.blockEntityId, chunkInstanceId: old.chunkInstanceId,\n    type: old.type, slots: old.data.container?.slots ?? [] },\n  containerSlots: [{ slot: 0, item: null }]\n}]);\nconsole.log(result[0].data.container?.slots[0]);'
   },
   {
@@ -10354,7 +10474,7 @@ apiEntries.push(
     side: "server",
     status: "implemented",
     signature: 'events.before("blockEntity.transaction.before", handler) / events.after("blockEntity.transaction.after", handler)',
-    description: "整个机器处理或多容器变更共享一次可取消门禁。before 携带 sourceModId、worldId 和 changes，以及同批玩家/普通方块变更。门禁结束后完整旧值与实例再次比较。after 提供 accepted、reason 及成功时 current 方块实体快照数组。",
+    description: "整个机器、多容器、背包护甲和实体操作共享一次可取消门禁。before 携带 sourceModId、worldId、changes 和 effects。门禁结束后完整旧值与实例再次比较，实体先构造并预留所有权后才提交。after 提供 accepted、reason 及成功时 current 方块实体快照数组。原生死亡、方块回调及 Explosion 会在完整状态可见后继续执行。",
     returns: "Subscription",
     thread: "权威游戏线程 → Node → 权威游戏线程",
     async: "同步注册 · 异步门禁",
@@ -10372,6 +10492,38 @@ for (const method of ["openScreen", "updateScreen", "closeScreen"]) {
     signature: raw.signature.replace(`Game.ui.${method}`, `mcpe.ui.${method}`),
     description: `mcpe.ui 的冻结原生界面 facade，复用 Game.ui.${method} 的权限、会话校验和事件。${raw.description}`,
     example: raw.example.replaceAll(`Game.ui.${method}`, `mcpe.ui.${method}`) });
+}
+
+for (const method of ["publishScene", "removePublishedScene"]) {
+  const raw = apiEntries.find(entry => entry.id === `Render.${method}`);
+  apiEntries.push({ ...raw, id: `mcpe.Render.${method}`, category: "oop", side: "server",
+    signature: raw.signature.replace(`Render.${method}`, `mcpe.render.${method}`),
+    description: `mcpe.render 的权威场景方法，复用 Render.${method} 的服务端权限、同步和事件。${raw.description}`,
+    example: raw.example.replaceAll(`Render.${method}`, `mcpe.render.${method}`) });
+}
+
+apiEntries.push({
+  id: "Network.send", category: "network", side: "both", status: "implemented",
+  signature: "Network.send(channel: string, value: JsonValue, playerId?: PlayerId): Promise<NetworkMessageReceipt>",
+  description: "需要清单权限 network.message。客户端只向当前服务端发送，且不能指定 playerId。服务端提供真实在线 EntityUniqueID 十进制字符串时定向发送，省略时广播给已协商 ModMessages 的玩家。channel 必须属于当前模组命名空间。每连接独立会话、世界标识和双向递增序号拒绝旧连接、旧世界及重复消息。value 保留普通 JSON 语义，不自动把业务对象解释为 NBT。发送回执只表示消息进入通路。",
+  returns: "Promise<{sent: number}>", thread: "Node → 游戏线程 → 已协商连接 → 所属模组 Node 队列", async: "异步 · both · network.message",
+  errors: "缺权限返回 PERMISSION_NOT_DECLARED，跨命名空间返回 NETWORK_MESSAGE_CHANNEL_NAMESPACE。客户端指定接收者返回 NETWORK_MESSAGE_CLIENT_RECIPIENT_FORBIDDEN，不存在的目标为 PLAYER_NOT_FOUND，目标旧协议为 NETWORK_MESSAGE_PROTOCOL_UNSUPPORTED。",
+  example: 'const api = require("@mcpe/api");\nawait api.Network.send("example:ui", {kind: "request", action: "open"});\n// 权威服务端可定向一个真实在线玩家。\nif (await Runtime.isServer()) {\n  const current = await Runtime.connection();\n  if (current.worldId) {\n    const snapshot = await Game.world.snapshot(current.worldId);\n    if (snapshot.playerIds[0]) await api.Network.send("example:ui", {kind: "status", ready: true}, snapshot.playerIds[0]);\n  }\n}'
+});
+apiEntries.push({
+  id: "events.network.message", category: "events", side: "both", status: "implemented",
+  signature: 'events.on("network.message", handler)',
+  description: "仅给 channel 命名空间所属且声明 network.message 的模组发送事件。payload 包含 worldId、channel、value、source 和 playerId。source 为 client 时，playerId 由服务端已认证 GUID 对应玩家的 EntityUniqueID 生成，消息 value 中任何玩家字段都不影响此身份。source 为 server 时 playerId 为 null。业务仍需在服务端验证当前装备、距离、容器代数和请求会话。",
+  returns: "Subscription", thread: "已协商网络连接 → 所属模组 Node 队列", async: "同步订阅 · 异步接收",
+  errors: "接收前校验 network.message 权限和通道所属模组，权限缺失、旧世界、旧连接或重复序号的消息被丢弃。客户端收到当前服务端的非法消息包时以 NETWORK_MESSAGE_PACKET_INVALID 断开连接。业务拒绝需要通过所属通道回复，由业务层处理。",
+  example: 'events.on("network.message", message => {\n  if (message.channel !== "example:ui") return;\n  if (message.source === "client") {\n    console.log("认证玩家", message.playerId, message.value);\n  } else console.log("服务端状态", message.value);\n});'
+});
+{
+  const raw = apiEntries.find(entry => entry.id === "Network.send");
+  apiEntries.push({...raw, id: "mcpe.Network.send", category: "oop",
+    signature: raw.signature.replace("Network.send", "mcpe.network.send"),
+    description: "mcpe.network 是当前模组的冻结消息门面，NetworkClass 是其构造器。" + raw.description,
+    example: raw.example.replaceAll("api.Network.send", "mcpe.network.send")});
 }
 
 const list = document.querySelector("#function-list");

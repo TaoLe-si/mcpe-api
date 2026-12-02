@@ -356,6 +356,8 @@ declare module "@mcpe/bridge" {
 
   /** 游戏事件载荷映射。观察事件使用 on 或 after。可取消的 before 阶段由所有监听器共同参与，任一模组取消即拒绝该动作。 */
   export interface GameEventMap {
+    /** 已协商模组消息通路收到的值副本，仅投递给 channel 命名空间所属模组。客户端输入仍须由业务按玩家状态与会话验证。 */
+    "network.message": NetworkMessagePayload;
     /** 权威实体存储朝向写入前的可取消事件。 */
     "entity.rotation.set.before": EntityRotationBeforePayload;
     /** 朝向动作完成或拒绝后的实际状态事件。 */
@@ -440,6 +442,22 @@ declare module "@mcpe/bridge" {
     "ui.screen.close.before": UiScreenBeforePayload;
     /** 原生模组界面主动关闭完成或拒绝后的全模组通知。 */
     "ui.screen.close.after": UiScreenAfterPayload;
+    /** 持久世界视觉批次提交前的可取消异步门控。 */
+    "render.scene.update.before": VisualSceneBeforePayload;
+    /** 视觉批次完成或拒绝后的全模组观察事件。 */
+    "render.scene.update.after": VisualSceneAfterPayload;
+    /** 持久视觉场景删除前的可取消异步门控。 */
+    "render.scene.remove.before": VisualSceneBeforePayload;
+    /** 持久视觉场景删除结果。 */
+    "render.scene.remove.after": VisualSceneAfterPayload;
+    /** 服务端向兼容客户端发布持久视觉场景前的可取消异步门控。 */
+    "render.scene.publish.before": PublishedVisualSceneBeforePayload;
+    /** 权威视觉发布结果。 */
+    "render.scene.publish.after": PublishedVisualSceneAfterPayload;
+    /** 服务端撤回已发布场景前的可取消异步门控。 */
+    "render.scene.unpublish.before": PublishedVisualSceneBeforePayload;
+    /** 权威视觉撤回结果。 */
+    "render.scene.unpublish.after": PublishedVisualSceneAfterPayload;
     /** 原生按钮、滚动列表选项与容器转移请求的异步观察，只发送给界面所属模组。 */
     "ui.screen.action": UiScreenActionPayload;
     /** 原生按钮或列表动作业务通知前的异步可取消门禁，原生输入线程继续运行。 */
@@ -2278,7 +2296,7 @@ declare module "@mcpe/bridge" {
     | "world.structure.generate.after"
     | "blockEntity.place" | "blockEntity.remove" | "player.craft" | "player.attack" | "item.use"
     | "item.use.start" | "item.use.release" | "item.use.complete" | "command.execute"
-    | "ui.screen.action" | "ui.screen.closed">;
+    | "ui.screen.action" | "ui.screen.closed" | "network.message">;
 
   /** 已认证服务端聊天 before 载荷。不会暴露网络包内未经认证的 source 字段。 */
   export interface PlayerChatBeforePayload {
@@ -6354,6 +6372,8 @@ declare module "@mcpe/bridge" {
   export interface EntitySnapshot {
     /** 实体标识。 */
     readonly id: EntityId;
+    /** 当前原生对象实例的十进制身份。实体卸载后重建会改变，用于异步事务的 expected.entityInstanceId，避免把延迟写入提交给同 ID 的新对象。 */
+    readonly entityInstanceId: string;
     /** 世界标识。 */
     readonly worldId: WorldId;
     /** 实体当前维度的资源 ID，内建维度为 overworld/nether，自定义维度为保存目录中的命名空间 ID。可直接用于显式维度 API。 */
@@ -9025,11 +9045,13 @@ declare module "@mcpe/bridge" {
     /** 认证玩家名或实体唯一标识，须为当前世界在线玩家。 */
     readonly playerId: PlayerId;
     readonly dimensionId: DimensionId;
-    /** 0..44 的逻辑库存槽。快捷栏按原生链接定位真实槽位。 */
+    /** 省略或 inventory 使用背包，armor 使用原生护甲槽。 */
+    readonly container?: "inventory" | "armor";
+    /** inventory 为 0..44 的逻辑库存槽，快捷栏按链接定位。armor 为 0..3。 */
     readonly slot: number;
     readonly expected: {
-      /** 从玩家快照取得的当前选中快捷栏位置。 */
-      readonly selectedSlot: number;
+      /** inventory 必须提供当前选中快捷栏位置，armor 可省略。 */
+      readonly selectedSlot?: number;
       /** 可选的选中快捷栏所链接的真实背包槽。提供时拒绝等待期间的热栏重新映射。 */
       readonly selectedInventorySlot?: number;
       /** 该物理槽的完整旧物品快照，空槽为 null。 */
@@ -9047,15 +9069,164 @@ declare module "@mcpe/bridge" {
     readonly position: Vec3i;
     /** 旧规范方块 ID 和 aux，提交前复核实例及相同旧值。 */
     readonly expected: { readonly id: BlockIdentifier; readonly aux: number };
-    /** 新规范方块 ID 和 aux。实际替换时源与目标均须没有方块实体。与 expected 完全相同时只校验旧方块，允许方块实体位置。 */
+    /** 新规范方块 ID 和 aux。目标须没有方块实体。同值只校验旧方块。 */
     readonly block: { readonly id: BlockIdentifier; readonly aux: number };
+    /** 显式销毁源方块实体及库存。需要 expectedBlockEntity，无自动掉落。 */
+    readonly destroyBlockEntity?: boolean;
+    /** 源实体的完整身份、库存和现有 customState，须逐字段原样回传。null 校验该位置没有方块实体。 */
+    readonly expectedBlockEntity?: BlockEntityTransactionExpected | null;
+  }
+
+  /** 只列出需要改变或限定的世界坐标轴。 */
+  export interface BlockEntityTransactionMotionAxes {
+    readonly x?: number;
+    readonly y?: number;
+    readonly z?: number;
+  }
+
+  /** 门禁前后分别用当时原生速度准备，最终计算结果与扣料共同提交。 */
+  export interface BlockEntityTransactionMotion {
+    /** 运算顺序为 set、add、normalizeHorizontal、min/max。未指定的轴保留最新原生值。 */
+    readonly set?: BlockEntityTransactionMotionAxes;
+    readonly add?: BlockEntityTransactionMotionAxes;
+    readonly min?: BlockEntityTransactionMotionAxes;
+    readonly max?: BlockEntityTransactionMotionAxes;
+    readonly normalizeHorizontal?: {
+      readonly speed: number;
+      /** 最新水平速度须严格大于此值，默认 0。条件不满足则拒绝整批并保留电量。 */
+      readonly minSpeed?: number;
+    };
+    /** 对操作前的最新原生速度检查闭区间，失败时整个事务不扣料。 */
+    readonly when?: {
+      readonly min?: BlockEntityTransactionMotionAxes;
+      readonly max?: BlockEntityTransactionMotionAxes;
+    };
+  }
+
+  export interface BlockEntityTransactionEntityRange {
+    readonly center: Vec3;
+    readonly radius: number;
+    /** true 只比较 x/z 距离，省略时比较三维距离。 */
+    readonly horizontal?: boolean;
+  }
+
+  /** 同一原子批次中的既有实体旧值与写入。位置直接使用 EntitySnapshot.position 坐标。 */
+  export interface BlockEntityTransactionEntityChange {
+    readonly entityId: EntityId;
+    readonly dimensionId: DimensionId;
+    readonly expected: {
+      /** 必填的原生实体实例身份，防实体 ID 重用。 */
+      readonly entityInstanceId: string;
+      readonly type?: string;
+      /** 显式提供的字段保持精确比较，也可仅提供旧值作读依赖。 */
+      readonly health?: number;
+      readonly position?: Vec3;
+      readonly velocity?: Vec3;
+      /** x 为 pitch，y 为 yaw，z 必须为 0。 */
+      readonly rotation?: Vec3;
+      readonly fireTicks?: number;
+      readonly item?: ItemSnapshot | null;
+    };
+    /** 0..原生生命上限的绝对生命值，归零触发原生死亡、掉落及玩家死亡流程。 */
+    readonly health?: number;
+    /** 同维度传送，目标区块须已加载且可写。需 expected.position 或 within 来源条件。 */
+    readonly position?: Vec3;
+    /** 三轴各为 -10..10。 */
+    readonly velocity?: Vec3;
+    /** 使用最新原生速度的声明式运算，与绝对 velocity 互斥。未提供 expected.velocity 时不比较自然变化的旧速度。 */
+    readonly motion?: BlockEntityTransactionMotion;
+    /** 门禁前后均复核实体仍在作用范围内，可单独作为读取守卫。 */
+    readonly within?: BlockEntityTransactionEntityRange;
+    readonly rotation?: Vec3;
+    /** 大于等于 0 的整数燃烧 tick。 */
+    readonly fireTicks?: number;
+    /** 最新原生状态上执行绝对点燃，无需旧 tick。与 fireTicks 互斥，0 熄火。 */
+    readonly igniteTicks?: number;
+    /** 仅 ItemEntity 可写。null 等同删除掉落物。保留完整 typed NBT。 */
+    readonly item?: ItemDescriptor | null;
+    /** 删除非玩家实体。掉落物须同时提供 expected.item，与其他变更字段互斥。 */
+    readonly remove?: boolean;
+  }
+
+  export interface BlockEntityTransactionSpawn {
+    /** 原版或已注册的 namespaced 实体类型。支持真实 Arrow 等非 Mob 工厂类型。 */
+    readonly type: string;
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3;
+    readonly rotation?: Vec3;
+    readonly velocity?: Vec3;
+    readonly nameTag?: string;
+    readonly persistent?: boolean;
+    readonly health?: number;
+    /** 原生持久实体标签，在加入世界之前安装。 */
+    readonly tags?: readonly string[];
+  }
+
+  export interface BlockEntityTransactionDrop {
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3;
+    readonly item: ItemDescriptor;
+    readonly pickupDelayTicks?: number;
+    readonly lifetimeTicks?: number;
+    readonly velocity?: Vec3;
+  }
+
+  /** 核心值完整提交后执行原生 Explosion 的破坏、伤害、掉落、声音与网络同步。 */
+  export interface BlockEntityTransactionExplosion {
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3;
+    /** 有限正数，且须能被原生浮点射线步进及整数伤害表示。 */
+    readonly radius: number;
+    readonly fire?: boolean;
+  }
+
+  export interface BlockEntityTransactionSpawnReceipt {
+    readonly entityId: EntityId;
+    readonly entityInstanceId: string;
+    readonly type: string;
+    readonly dimensionId: DimensionId;
+    readonly position: Vec3;
+    readonly velocity: Vec3;
+  }
+
+  export interface BlockEntityTransactionResult {
+    readonly blockEntities: readonly BlockEntitySnapshot[];
+    readonly effects: {
+      readonly spawns: readonly BlockEntityTransactionSpawnReceipt[];
+      readonly drops: readonly BlockEntityTransactionSpawnReceipt[];
+      readonly explosions: readonly {
+        readonly executed: boolean;
+        readonly affectedBlockCount: number;
+      }[];
+    };
   }
 
   export interface BlockEntityTransactionOptions {
     /** 参与同一事务的玩家物理槽位更新。 */
     readonly players?: readonly BlockEntityTransactionPlayerChange[];
-    /** 参与同一事务的方块旧态校验或普通方块替换。实际替换拒绝包含方块实体的源或目标。 */
+    /** 只读玩家和真实原生菜单守卫，门禁结束后再次校验，失败时整批不写入。 */
+    readonly playerGuards?: readonly BlockEntityTransactionPlayerGuard[];
+    /** 同批方块旧态校验或替换。销毁源方块实体须显式提供完整旧态。 */
     readonly blocks?: readonly BlockEntityTransactionBlockChange[];
+    readonly entities?: readonly BlockEntityTransactionEntityChange[];
+    readonly spawns?: readonly BlockEntityTransactionSpawn[];
+    readonly drops?: readonly BlockEntityTransactionDrop[];
+    readonly explosions?: readonly BlockEntityTransactionExplosion[];
+    /** true 时返回生成实体身份及爆炸执行回执，省略时保持原快照数组返回值。 */
+    readonly returnEffects?: boolean;
+  }
+
+  export interface BlockEntityTransactionPlayerGuard {
+    readonly playerId: PlayerId;
+    readonly dimensionId: DimensionId;
+    readonly expected: {
+      readonly entityInstanceId: string;
+      readonly containerGeneration: string;
+    };
+    /** 提供后必须匹配真实 BlockEntityContainerMenu 目标，且菜单自身的 BE、区块、玩家和距离会话有效。 */
+    readonly containerPosition?: Vec3i;
+    /** 用最新原生玩家位置检查来源范围。 */
+    readonly within?: BlockEntityTransactionEntityRange;
   }
 
   /** 当前模组独有的方块实体 NBT compound。值使用可逆 typed NBT envelope。 */
@@ -9080,8 +9251,8 @@ declare module "@mcpe/bridge" {
     /**
      * @side server。需要 world.write。比较所有目标的完整旧库存、实例及可选状态，原子提交槽位与机器状态。
      * @param worldId 当前活动世界标识，所有 changes 必须属于此世界。
-     * @param changes 事务列表。expected 从 get 的快照取得，禁止重复目标和重复物理槽位。有 players/blocks 时可为空。
-     * @param options 同批玩家库存和普通方块变更。所有预期值在统一门禁前后比较，先完整写入再发原生通知。
+     * @param changes 事务列表。expected 从 get 的快照取得，禁止重复目标和重复物理槽位。仅提交 effects 时可为空。
+     * @param options 同批玩家库存、护甲、方块及实体操作。统一门禁前后比较旧值。实体先构造，预留所有权后再提交物品与状态，最后执行原生通知和爆炸。
      * @returns 与 changes 顺序一致的整批提交快照，记录原生通知前的结果。邻接回调可能随后移除已失去支撑的方块。冲突、取消、超时和旧世界以 Promise 拒绝。
      * @throws BLOCK_ENTITY_TRANSACTION_CONFLICT 目标实例、区块实例、类型、完整库存或指定旧状态改变。
      * @example
@@ -9093,7 +9264,19 @@ declare module "@mcpe/bridge" {
      *   containerSlots: [{ slot: 0, item: null }]
      * }]);
      */
-    transaction(worldId: WorldId, changes: readonly BlockEntityTransactionChange[], options?: BlockEntityTransactionOptions): Promise<readonly BlockEntitySnapshot[]>;
+    transaction(worldId: WorldId, changes: readonly BlockEntityTransactionChange[], options: BlockEntityTransactionOptions & { readonly returnEffects: true }): Promise<BlockEntityTransactionResult>;
+    /**
+     * @param worldId 当前活动世界标识。
+     * @param changes 包含完整旧态的方块实体事务条目。
+     * @param options 同批原生效果，returnEffects 省略或为 false 时返回方块实体数组。
+     */
+    transaction(worldId: WorldId, changes: readonly BlockEntityTransactionChange[], options?: BlockEntityTransactionOptions & { readonly returnEffects?: false }): Promise<readonly BlockEntitySnapshot[]>;
+    /**
+     * @param worldId 当前活动世界标识。
+     * @param changes 包含完整旧态的方块实体事务条目。
+     * @param options 动态 returnEffects 的效果配置，调用方据配置判断返回结构。
+     */
+    transaction(worldId: WorldId, changes: readonly BlockEntityTransactionChange[], options: BlockEntityTransactionOptions): Promise<readonly BlockEntitySnapshot[] | BlockEntityTransactionResult>;
     /** @side both。客户端读取只针对当前连接世界的可见快照。 */
     /** 读取方块实体数据。当前宿主已接入，需要 world.read。 */
     /** @param worldId 世界标识。 */
@@ -9172,6 +9355,10 @@ declare module "@mcpe/bridge" {
       readonly initialAttributes?: Readonly<Record<string, EntityInitialAttributeDefinition>>;
       /** true 启用原生持久化标志，省略或 false 时沿用原生规则。 */
       readonly persistent?: boolean;
+      /** true 时跳过原生物种 AI、重力与自主移动，服务端逐 tick 仅按当前 motion 调用碰撞移动。生命、攻击、伤害、网络身份和存档继续由原生实体持有。此标志与碰撞尺寸同步至客户端并保存到实体 NBT。 */
+      readonly scriptControlled?: boolean;
+      /** 可选的有限正 float 碰撞尺寸。省略时沿用基础实体尺寸，原生射线选取使用该碰撞盒。 */
+      readonly collision?: { readonly width: number; readonly height: number };
       /** 由客户端根据自定义实体 ID、基础类型和活动资源包应用。 */
       readonly appearance?: EntityAppearanceDefinition;
     };
@@ -10155,6 +10342,8 @@ declare module "@mcpe/bridge" {
     readonly flammability?: BlockFlammabilityDefinition;
     /** 可选红石附着标记，省略时为 true。false 会影响按钮侧面支撑与红石火把侧面放置检查；顶部支撑采用独立判断。非布尔值返回 BLOCK_PROPERTIES_INVALID。 */
     readonly redstoneAttachable?: boolean;
+    /** 是否创建原生红石 ConsumerComponent，省略为 false。true 在放置和区块重新加载时登记输入节点，Game.world.getCircuitState 可读取电力；实体创建及电路求值均由游戏线程执行。 */
+    readonly redstoneConsumer?: boolean;
     /** 可选箱子遮挡开关。省略时沿用 isSolid()；显式值只控制上方材质通过 isSolidBlocking() 预检查后的开箱阻挡，不改一般 solidity、碰撞或渲染。非布尔值返回 BLOCK_PROPERTIES_INVALID。 */
     readonly obstructsChests?: boolean;
     /** 可选流体阻挡覆盖值。省略时保留原版判断：thickness>0 时不阻挡，否则依据材质 blocksMotion/solid；显式值覆盖最终结果。仅影响 LiquidBlockDynamic 水/熔岩流动，不改变方块形状或渲染。非布尔值返回 BLOCK_PROPERTIES_INVALID。 */
@@ -10269,6 +10458,12 @@ declare module "@mcpe/bridge" {
     readonly attackDurabilityCost?: number;
     /** mineBlock 路径每次耐久消耗，整数 0..32767，默认 2；实际损耗还受原版耐久/附魔规则影响。 */
     readonly miningDurabilityCost?: number;
+    /** 原生工具生效的 aux 上界，不包含该值，整数 0..32767。省略时所有 aux 均生效。达到上界后使用耗尽伤害/速度，并关闭特殊采集权限。 */
+    readonly activeUntilAux?: number;
+    /** 达到 activeUntilAux 后的基础攻击伤害，非负整数，省略为 0。每次攻击读取当前 ItemInstance 的 aux。 */
+    readonly depletedAttackDamage?: number;
+    /** 达到 activeUntilAux 后的挖掘速度，有限正 float，省略为 1。每次挖掘读取当前 ItemInstance 的 aux。 */
+    readonly depletedDestroySpeed?: number;
   }
 
   /** 自定义原生护甲配置。护甲物品物化时 maxStackSize 固定为 1，显式指定其他值返回 ITEM_INVALID_ARMOR。纹理只适用于原版 Humanoid armor 层。 */
@@ -10535,6 +10730,8 @@ declare module "@mcpe/bridge" {
     readonly text?: string;
     /** 点击时送入 ui.screen.action.action 的字符串，默认 click。 */
     readonly action?: string;
+    /** 仅 mode:"hud"。按下立即发送 value:true，松开、失焦或取消发送 value:false。持有期间的界面更新保留按压状态。关闭与世界退出时也应在 ui.screen.closed/level.leave 处理器清除脚本按压状态。 */
+    readonly hold?: boolean;
   }
 
   export interface UiScreenLabel extends UiScreenControlBase {
@@ -10601,6 +10798,8 @@ declare module "@mcpe/bridge" {
   export type UiScreenControl = UiScreenButton | UiScreenLabel | UiScreenProgress | UiScreenImage | UiScreenScroll | UiScreenItem;
 
   export interface UiScreenDefinition {
+    /** 默认 screen。hud 将原生控件叠加在游戏 HUD，保留其它区域的游戏输入，菜单打开时暂停显示。hud 使用 button/label/progress/image/item，容器和滚动列表沿用 screen 模式。 */
+    readonly mode?: "screen" | "hud";
     /** 非空原生界面标题，最多 512 UTF-8 字节。 */
     readonly title: string;
     /** 设计空间宽高，范围 1..16384，默认分别为 1000 和 600。 */
@@ -10671,6 +10870,8 @@ declare module "@mcpe/bridge" {
     readonly controlId: string;
     /** 按钮或列表的 action。容器操作为 transfer。 */
     readonly action: string;
+    /** HUD hold 控件的原生逐次按压序号，十进制字符串。按下、松开及取消均递增。门控完成时仅接受当前原生序号和值。after 中的 false 释放即使被其它模组取消也应清除对应脚本输入，按序号忽略迟到旧值。 */
+    readonly holdSequence?: string;
     /** 列表项目 id，或容器 {fromPlayer,slot,queued} 请求结果。queued 表示已排入原生转移队列。 */
     readonly value?: JsonValue;
   }
@@ -11443,8 +11644,147 @@ declare module "@mcpe/bridge" {
     readonly removed: boolean;
   }
 
-  /** 客户端 HUD 渲染 API。独立队列不设容量上限，请求在 HUD 绘制批次后完成。 */
+  export interface VisualSceneFace {
+    /** 活动 InUserPackage 相对纹理路径，省略时继承盒体或对象纹理。 */
+    readonly texture?: string;
+    /** 归一化 u0/v0/u1/v1，默认使用完整纹理，可翻转坐标。 */
+    readonly uv?: readonly [number, number, number, number];
+  }
+
+  export interface VisualSceneBox {
+    /** 以对象原点为中心的本地坐标，单位为方块，每轴 min 必须小于 max。 */
+    readonly min: Vec3;
+    readonly max: Vec3;
+    readonly texture?: string;
+    readonly faces?: Partial<Readonly<Record<"down" | "up" | "north" | "south" | "west" | "east", VisualSceneFace>>>;
+  }
+
+  /** 纯客户端可视对象。entityId 可锚定仍具有原生碰撞和生命的真实实体。 */
+  export interface VisualSceneObject {
+    readonly id: string;
+    /** 世界坐标，或 entityId 锚点的相对偏移，各分量绝对值不超过 30000000。 */
+    readonly position: Vec3;
+    /** 分别绕 X/Y/Z 轴的角度，单位为度。 */
+    readonly rotation?: Vec3;
+    readonly scale?: number | Vec3;
+    readonly boxes?: readonly VisualSceneBox[];
+    readonly texture?: string;
+    /** 由原生物品渲染器绘制的物品模型。 */
+    readonly item?: UiScreenDisplayItem;
+    /** 深度测试的世界文字，与 boxes/item 可同时提供。 */
+    readonly text?: string;
+    readonly color?: UiScreenColor;
+    /** 字体像素到世界方块的倍率，默认 0.02666667。 */
+    readonly textScale?: number;
+    readonly billboard?: boolean;
+    /** 更新到新 position/rotation/scale 的插值毫秒数，默认 0。 */
+    readonly interpolateMs?: number;
+    readonly entityId?: EntityId;
+    /** 仅同模组命名空间的锚定实体可隐藏其基础模型，原生攻击与碰撞仍保留。 */
+    readonly hideEntityModel?: boolean;
+  }
+
+  export interface VisualScenePatch {
+    /** 先清除此 scene 的旧对象，默认 false。 */
+    readonly clear?: boolean;
+    /** 按 id 完整替换或新增对象。 */
+    readonly objects?: readonly VisualSceneObject[];
+    readonly remove?: readonly string[];
+  }
+
+  export interface VisualSceneReceipt {
+    readonly sceneId: string;
+    readonly revision: number;
+    readonly objectCount: number;
+  }
+
+  export interface VisualSceneRemovalReceipt {
+    readonly sceneId: string;
+    readonly removed: boolean;
+  }
+
+  export interface VisualSceneBeforePayload {
+    readonly sourceModId: ModId;
+    readonly worldId: WorldId;
+    readonly sceneId: string;
+    /** update 时提供目标维度。 */
+    readonly dimensionId?: DimensionId;
+    readonly requested: VisualScenePatch | Readonly<Record<string, never>>;
+    readonly executedOn: "client";
+    readonly authoritative: false;
+  }
+
+  export interface VisualSceneAfterPayload extends Partial<VisualSceneBeforePayload> {
+    readonly accepted: boolean;
+    readonly result: VisualSceneReceipt | VisualSceneRemovalReceipt | null;
+    readonly reason?: string;
+  }
+
+  export interface PublishedVisualSceneBeforePayload {
+    readonly sourceModId: ModId;
+    readonly worldId: WorldId;
+    readonly sceneId: string;
+    /** publish 时提供已存在的目标维度。 */
+    readonly dimensionId?: DimensionId;
+    readonly requested: VisualScenePatch | Readonly<Record<string, never>>;
+    readonly executedOn: "server";
+    readonly authoritative: true;
+  }
+
+  export interface PublishedVisualSceneAfterPayload extends Partial<PublishedVisualSceneBeforePayload> {
+    readonly accepted: boolean;
+    readonly result: VisualSceneReceipt | VisualSceneRemovalReceipt | null;
+    readonly reason?: string;
+  }
+
+  export interface NetworkMessagePayload {
+    readonly worldId: WorldId;
+    /** 当前模组的精确命名空间通道，例如 example:ui。 */
+    readonly channel: string;
+    readonly value: JsonValue;
+    readonly source: "server" | "client";
+    /** source=client 时由服务端 GUID 对应的真实玩家 EntityUniqueID 生成，十进制字符串。source=server 时为 null。消息 value 中的玩家字段不参与该身份判定。 */
+    readonly playerId: PlayerId | null;
+  }
+
+  export interface NetworkMessageReceipt {
+    /** 已提交至兼容连接或本地目标的数量。回执不代表业务处理已经成功。 */
+    readonly sent: number;
+  }
+
+  export interface NetworkApi {
+    /** @side both。需要 network.message。客户端只向当前服务端发送，服务端可定向真实在线玩家或广播给支持 ModMessages 协议的玩家。连接会话、世界与每方向递增序号拒绝旧消息与重复消息。 */
+    /** @param channel 当前模组命名空间通道，允许注册表资源 ID 的字符，禁止选择其它模组。 */
+    /** @param value 普通 JSON 值副本。typed NBT envelope 若需传递，由调用者保留其编码，不自动解释业务字段。 */
+    /** @param playerId 仅服务端可提供真实在线 EntityUniqueID 十进制字符串。省略时服务端广播，客户端向服务端发送。 */
+    send(channel: string, value: JsonValue, playerId?: PlayerId): Promise<NetworkMessageReceipt>;
+  }
+
+  /** 当前模组的 OOP 消息门面，复用 NetworkApi。 */
+  export interface Network extends NetworkApi {}
+
+  /** 客户端 HUD 与世界场景渲染 API。 */
   export interface RenderApi {
+    /** @side server。需要 render.submit。向协商 PublishedVisualScenes 能力的客户端发布当前模组场景，包含本机房主的前端。专用服务端也可调用。普通更新传增量，晚加入客户端收到完整快照，实体锚点可在 AddEntity 到达后绑定。 */
+    /** @param dimensionId 权威世界中已创建的目标维度。 */
+    /** @param sceneId 当前模组内的稳定场景 ID，规则同 updateScene。 */
+    /** @param patch 通过全部内容和权威实体身份校验后提交的场景增量。 */
+    /** @param options 请求选项。已入队动作经过异步 before 门控，提交前重验世界世代。 */
+    publishScene(dimensionId: DimensionId, sceneId: string, patch: VisualScenePatch, options?: RequestOptions): Promise<VisualSceneReceipt>;
+    /** @side server。撤回本模组发布的场景。删除修订号使迟到旧状态不能重新显示，世界退出清空该世界的发布器。 */
+    /** @param sceneId 要撤回的已发布场景 ID。 */
+    /** @param options 请求选项。已入队动作经过异步 before 门控。 */
+    removePublishedScene(sceneId: string, options?: RequestOptions): Promise<VisualSceneRemovalReceipt>;
+    /** 更新当前模组与世界世代内的持久视觉场景，全部对象与纹理预检后一次替换。世界退出清空场景。需要 render.submit 与客户端表面。 */
+    /** @param dimensionId 绘制对象的维度。 */
+    /** @param sceneId 1..128 字符，允许 ASCII 字母、数字及 _ . : / -。 */
+    /** @param patch 清除、完整对象 upsert 和删除列表。同一对象 ID 在本批只能出现一次。 */
+    /** @param options 请求选项，已入队请求由游戏线程执行。 */
+    updateScene(dimensionId: DimensionId, sceneId: string, patch: VisualScenePatch, options?: RequestOptions): Promise<VisualSceneReceipt>;
+    /** 移除当前模组拥有的持久视觉场景。需要 render.submit 与客户端表面。 */
+    /** @param sceneId 要移除的场景 ID。 */
+    /** @param options 请求选项，已入队请求由游戏线程执行。 */
+    removeScene(sceneId: string, options?: RequestOptions): Promise<VisualSceneRemovalReceipt>;
     /**
      * @side client。需要 render.submit。通过世界绘制线程在指定维度绘制单帧线段和线框盒。
      * @param dimensionId 客户端当前视角所在维度。
@@ -13263,6 +13603,8 @@ declare module "@mcpe/bridge" {
     readonly Storage: StorageApi;
     /** 当前模组的过程式渲染 API。实例包装使用 render，构造器使用 RenderClass。 */
     readonly Render: RenderApi;
+    /** 当前模组的过程式消息通路。 */
+    readonly Network: NetworkApi;
     /** 事件包装构造器。 */
     readonly Events: new () => Events;
     /** 当前模组的过程式运行时 API。实例包装使用 runtime，构造器使用 RuntimeClass。 */
@@ -13271,6 +13613,8 @@ declare module "@mcpe/bridge" {
     readonly StorageClass: new () => Storage;
     /** 当前模组的 OOP 渲染包装构造器。 */
     readonly RenderClass: new () => Render;
+    /** 当前模组的消息门面构造器。 */
+    readonly NetworkClass: new () => Network;
     /** 当前模组的 OOP 运行时包装构造器。 */
     readonly RuntimeClass: new () => Runtime;
     /** 由世界标识创建值句柄。 */
@@ -13299,6 +13643,7 @@ declare module "@mcpe/bridge" {
     readonly ui: Ui;
     readonly storage: Storage;
     readonly render: Render;
+    readonly network: NetworkApi;
     readonly events: Events;
     readonly runtime: Runtime;
     /** 自引用，require("@mcpe/api").mcpe 与顶层 mcpe 相同。 */
@@ -13317,6 +13662,8 @@ declare module "@mcpe/bridge" {
   export const Native: NativeApi;
   /** 声明式渲染队列 API。 */
   export const Render: RenderApi;
+  /** 需要 network.message 的双向模组 JSON 消息通路。 */
+  export const Network: NetworkApi;
   /** 模组隔离存储 API。 */
   export const Storage: StorageApi;
   /** 当前模组运行时 API。 */
